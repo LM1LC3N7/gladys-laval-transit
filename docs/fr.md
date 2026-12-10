@@ -1,67 +1,185 @@
-# Template de démonstration
+# Laval Transit (STL)
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Les **prochains passages des bus de la STL** en temps réel près de chez vous,
+avec les **messages de service** de leurs lignes (détours, arrêts non
+desservis), dans Gladys.
 
-## Ce que vous obtenez
+All data copyright Societe de transport de Laval.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+Intégration non officielle : elle n’est ni affiliée à la Société de transport
+de Laval (STL) ni à Umo, ni approuvée par elles. Elle n’affiche aucun logo de
+la STL : les conditions d’utilisation des données ouvertes de la STL
+réservent ses marques officielles à son autorisation préalable et écrite.
 
-## Configuration
+Elle a été essayée sur le vrai flux de la STL, jamais testée dans une vraie
+maison : dites-nous sur le forum Gladys comment elle se comporte chez vous.
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+## Démarrer en 3 étapes
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+Aucune connaissance technique ni aucun compte : il n’y a **rien à créer,
+aucune clé**.
 
-## Actions
+1. **Vérifiez l’adresse de votre maison dans Gladys** : _Paramètres →
+   Maisons_. La maison doit avoir une position sur la carte. L’intégration
+   s’en sert pour trouver les arrêts proches. La position reste dans votre
+   Gladys.
+2. **Installez l’intégration** depuis le catalogue, et acceptez l’accès à la
+   position de la maison. Ouvrez sa page de configuration et cliquez sur
+   **Enregistrer**, sans rien remplir.
+3. Ouvrez l’onglet **Découverte** de l’intégration. Les 3 arrêts les plus
+   proches de chez vous y sont proposés, avec leur nom et la direction de
+   leurs lignes, ex. « STL – Terminus Cartier Quai: 10 (70 → Métro
+   Montmorency) ». Cliquez sur **Ajouter** sur ceux que vous voulez.
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+C’est tout. Vous avez maintenant les **prochains passages** à chaque arrêt et
+les messages de service de leurs lignes.
+
+Le message en haut de la page de configuration vous dit quoi faire ensuite.
+Par exemple : « Prêt : 3 arrêts à ajouter. Ouvrez l’onglet Découverte… ».
+
+Les noms des appareils commencent par **STL –** : faciles à retrouver dans la
+liste des appareils de Gladys. Vous pouvez les renommer librement dans
+Gladys.
+
+### Afficher les passages sur le tableau de bord
+
+1. Ouvrez le tableau de bord, puis cliquez sur **Modifier**.
+2. Ajoutez un widget et choisissez **Passages STL**.
+3. Choisissez l’arrêt, puis enregistrez.
+
+Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
+**~** et sont en gris : « ~12 min » veut dire « prévu dans 12 minutes ».
+
+## D’où viennent les passages
+
+- **Bus et messages de service** : les prévisions temps réel de la STL,
+  publiées par le flux XML public d’Umo (anciennement NextBus, `a=stl`),
+  ouvert, sans clé. La STL renvoie elle-même les développeurs vers ce flux.
+  Il se lit **arrêt par arrêt**, et ses conditions permettent **une requête
+  toutes les 10 secondes au plus** : l’intégration garde au moins 10,5
+  secondes entre deux requêtes, pour tous vos arrêts ensemble, et attend
+  10,5 secondes après son démarrage avant la première. Chaque arrêt est lu
+  toutes les 30 secondes par défaut ; au-delà de trois arrêts, chaque arrêt
+  est lu aussi souvent que cet espacement le permet (4 arrêts : toutes les
+  42 secondes, 6 arrêts : toutes les 63 secondes), jamais plus vite.
+- **Directions et descriptions des arrêts** : Transitous, un service
+  communautaire gratuit, interrogé environ une fois par jour et par arrêt (un
+  redémarrage de l’intégration redemande).
+- **Liste des arrêts** : livrée avec l’intégration, d’après le GTFS statique
+  de la STL.
+
+Quand le flux répond par une erreur, est surchargé (HTTP 429, 5xx, ou le flux
+lui-même qui demande de réessayer plus tard) ou ne répond pas, l’intégration
+le laisse tranquille une minute, puis 2, 4… jusqu’à 6 heures, ou plus
+longtemps si le serveur le demande (`Retry-After`, plafonné à 6 heures).
+Cette pause survit à un redémarrage de l’intégration. Une lecture ratée ne
+change rien sur les appareils ; après 3 lectures ratées d’affilée (ou 5
+minutes), ils affichent 999 et une ligne vide, « Pas de données pour
+l’instant » dans le résumé et « Messages de service inconnus pour
+l’instant », et la ligne d’état de l’intégration dit quand aura lieu le
+prochain essai, jusqu’à la prochaine bonne lecture. Les widgets et les
+actions de scène le disent aussi.
+
+La STL et Umo peuvent modifier ou retirer le flux à tout moment. Un flux
+retiré (une erreur pour la STL, une page introuvable) compte comme une
+lecture ratée : après 3, 999 et « Pas de données » comme ci-dessus, pas les
+dernières valeurs, et la ligne d’état dit que le flux a peut-être été
+retiré.
+
+## Surveiller d’autres arrêts (travail, école…)
+
+Pour un arrêt loin de chez vous :
+
+1. En bas de la page de configuration, cliquez sur **Chercher un arrêt**.
+   Tapez une rue, un terminus ou le numéro de l’arrêt, ex. « Terminus
+   Cartier » ou « Saint-Hubert Saint-Eusèbe ».
+2. La réponse liste les arrêts avec leur numéro et la direction de leurs
+   lignes, ex. `47012 — Terminus Cartier Quai: 10 (70 → …)`.
+3. Copiez le numéro (`47012`) dans **Arrêts**, enregistrez, puis ajoutez
+   l’arrêt dans l’onglet **Découverte**.
+
+Le numéro est celui à cinq positions inscrit sur le panneau de l’arrêt STL.
+Chaque quai d’un terminus a son propre numéro (Terminus Cartier Quai: 10 est
+`47012`, Quai: 2 est `47002`).
+
+### Pour aller plus loin
+
+Le champ **Arrêts** accepte plusieurs numéros séparés par des virgules, un
+filtre de lignes après `@` et un nom après `:`.
+
+| Saisie                    | Signification                           |
+| ------------------------- | --------------------------------------- |
+| `47012`                   | toutes les lignes qui passent à l’arrêt |
+| `47012@70`                | la ligne 70 seulement                   |
+| `47012@70\|58`            | les lignes 70 et 58                     |
+| `47012@70:Bus du travail` | ligne 70, affichée « Bus du travail »   |
+| `46417, 47012@58`         | deux arrêts                             |
+
+Les lignes se nomment par leur numéro, comme sur les panneaux : `2`, `12`,
+`144`.
+
+## Ce que contient chaque appareil
+
+**Arrêt :**
+
+- **Prochain passage**, **Passage 2**… : les minutes d’attente. 999 veut dire
+  aucun passage à venir, ou pas de données pour l’instant.
+- **Ligne du prochain passage**… : la ligne (« 70 », « 12 »).
+- **Prochains passages** : un résumé, ex. `70 3 min · 58 11 min`.
+- **Messages de service** : les messages que la STL attache aux lignes de
+  l’arrêt, avec leurs lignes, ex. `70 : Détour sur des Laurentides…` (500
+  caractères au plus, en français comme la STL les écrit) ; « Aucun message
+  de service » quand la dernière lecture n’en avait pas ; « Messages de
+  service inconnus pour l’instant » quand le flux ne répond plus depuis un
+  moment.
+
+La STL n’a pas de ligne de métro à elle : il n’y a pas d’appareil d’état des
+lignes.
 
 ## Scènes
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+**Déclencheur :**
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+- **Passage imminent** : un passage passe sous 1, 2, 3, 5, 10 ou 15 minutes.
+  Exemple : « quand le 70 est à 5 minutes, allume la lumière de l’entrée ».
 
-## Tableau de bord
+**Action :**
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+- **Lire les prochains passages** : ex. un message chaque matin « Votre 70
+  passe dans {{minutes}} minutes ».
 
-## Dépannage
+## En cas de problème
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+| Message ou symptôme                                           | Que faire                                                                                                 |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| « indiquez l’adresse de votre maison »                        | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration.      |
+| « Gladys n’a pas partagé la position de votre maison »        | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.               |
+| Rien dans l’onglet Découverte                                 | Lisez le message de la page de configuration : il dit ce qui manque.                                      |
+| « L’arrêt … n’est pas dans la liste des arrêts STL »          | Vérifiez le numéro sur le panneau. Un tout nouvel arrêt arrive avec la version suivante de l’intégration. |
+| « Le flux temps réel STL n’a pas de prévisions pour l’arrêt » | Vérifiez le numéro ; si tous les arrêts le disent, le flux a peut-être été retiré par la STL ou Umo.      |
+| « STL a mal répondu ces derniers temps : prochain essai… »    | Rien à faire : l’intégration réessaie d’elle-même à ce moment ; les appareils affichent 999.              |
+| Un arrêt reste à 999                                          | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.      |
+| Les passages se rafraîchissent moins vite que demandé         | Normal au-delà de trois arrêts : une requête toutes les 10,5 secondes au plus (les conditions du flux).   |
+
+## Vie privée, données et licences
+
+- La position de la maison ne sert qu’à chercher les arrêts proches, dans la
+  liste livrée avec l’intégration : elle n’est envoyée nulle part.
+- Temps réel et messages de service : le flux de la STL publié par Umo (le
+  « Public XML Feed » d’Umo, anciennement NextBus) : licence gratuite, non
+  exclusive, révocable à tout moment, sans assistance, une requête toutes les
+  10 secondes au plus, mentions de droit d’auteur conservées : **All data
+  copyright Societe de transport de Laval.** Aucun droit sur les marques et
+  logos d’Umo.
+- Liste des arrêts : le GTFS statique de la STL, que la STL permet
+  d’utiliser, de reproduire et de redistribuer selon ses
+  [conditions d’utilisation des données ouvertes](https://stlaval.ca/a-propos/diffusion/donnees-ouvertes)
+  (droits non exclusifs, limités et révocables ; les données restent la
+  propriété de la STL et sont fournies « telles quelles », sans garantie ; la
+  STL peut les modifier ou les retirer à tout moment).
+- STL et son logo sont des marques de la Société de transport de Laval ;
+  cette intégration est non officielle, ni affiliée à la STL ni approuvée par
+  elle.
+- Directions et descriptions des arrêts : [Transitous](https://transitous.org/sources/),
+  un service communautaire gratuit, d’après les données de la STL.
+- Code de l’intégration : licence Apache 2.0.

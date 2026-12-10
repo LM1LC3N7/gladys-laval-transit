@@ -1,0 +1,215 @@
+// -----------------------------------------------------------------------------
+// Transitous client: departures of a stop code, route labels, descriptions.
+// -----------------------------------------------------------------------------
+
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  clearTransitousCache,
+  describeStop,
+  formatRoutes,
+  gtfsId,
+  knownStop,
+  scheduledDepartures,
+  stopTimes,
+  tidyHeadsign,
+  TransitousError,
+} from '../src/api/transitous.js';
+import { distanceMeters } from '../src/api/stops.js';
+import { stopTimesPayload } from './helpers/fixtures.js';
+import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
+
+const HOME = { lat: 45.559947, lon: -73.682404 };
+const NOW = Date.UTC(2026, 11, 10, 16, 0, 0);
+
+/**
+ * The /v5/stoptimes route: the payload for the stop ids of the current
+ * service period (OCTO26), nothing yet for the next one (JANV27) — every
+ * code of the STL table is asked under both.
+ */
+const transitous = (payload) => (url) => (url.includes('JANV27') ? { stopTimes: [] } : payload);
+
+beforeEach(() => clearTransitousCache());
+afterEach(() => restoreFetch());
+
+test('Transitous ids give back the GTFS ids', () => {
+  // Without the service period, like the stop table.
+  assert.equal(gtfsId('ca-qc-STL_OCTO2646417'), '46417');
+  assert.equal(gtfsId('ca-qc-STL_OCTO26CP47012'), 'CP47012');
+  assert.equal(gtfsId('20261210_08:32_ca-qc-STL_76051039'), '76051039');
+  assert.equal(gtfsId(undefined), '');
+});
+
+test('a stop code is asked by its GTFS id, with a User-Agent', async () => {
+  const calls = stubFetch({
+    '/v5/stoptimes': transitous(stopTimesPayload(NOW, [{ minutes: 3 }])),
+  });
+  await stopTimes('47012');
+  // Asked under every service period of the table, with the full GTFS id.
+  assert.match(calls[0].url, /stopId=ca-qc-STL_OCTO26CP47012&n=10/);
+  assert.match(calls[1].url, /stopId=ca-qc-STL_JANV27CP47012&n=10/);
+  assert.match(calls[0].headers['User-Agent'], /^gladys-laval-transit\/.*github\.com/);
+  await stopTimes('46417');
+  assert.match(calls[2].url, /stopId=ca-qc-STL_OCTO2646417&n=10/);
+  await assert.rejects(stopTimes('00000'), TransitousError);
+});
+
+test('the departures: route labels from the table, other bays and termini dropped', async () => {
+  stubFetch({
+    '/v5/stoptimes': transitous(
+      stopTimesPayload(NOW, [
+        { minutes: 3 },
+        {
+          minutes: 7,
+          routeId: 'OCTO2658E',
+          shortName: '58',
+          headsign: 'Saint-Vincent-De-Paul',
+          delayMinutes: 2,
+        },
+        // Transitous may answer for a group of stops: the other side of the
+        // street is another sign.
+        { minutes: 8, stopId: 'OCTO2641241' },
+        { minutes: 9, cancelled: true },
+        { minutes: 10, pickupType: 'NOT_ALLOWED' },
+        // A route the table does not know: the short name, without its zeros.
+        {
+          minutes: 11,
+          routeId: 'new',
+          shortName: '0R5',
+          headsign: 'Mount Royal U',
+          realTime: true,
+        },
+      ]),
+    ),
+  });
+  const departures = await stopTimes('47012');
+  assert.deepEqual(
+    departures.map(({ route, headsign, delaySeconds, realtime }) => [
+      route,
+      headsign,
+      delaySeconds,
+      realtime,
+    ]),
+    [
+      ['70', 'Métro Montmorency', 0, false],
+      ['58', 'Saint-Vincent-De-Paul', 120, false],
+      ['R5', 'Mount Royal U', 0, true],
+    ],
+  );
+});
+
+test('headsigns lose the route they repeat', () => {
+  assert.equal(tidyHeadsign('3 Main/To Marine Dr Station', '3'), 'Main/To Marine Dr Station');
+  assert.equal(tidyHeadsign('Canada Line To YVR-Airport', 'Canada Line'), 'YVR-Airport');
+  assert.equal(tidyHeadsign('Mount Royal U', '17'), 'Mount Royal U');
+  assert.equal(tidyHeadsign('17', '17'), '17');
+  assert.equal(tidyHeadsign('Hospital ~ Hôpital', '45'), 'Hospital / Hôpital');
+  assert.equal(tidyHeadsign('East - 114 Queens Quay East towards Carlaw', '114'), 'Carlaw');
+  // ETS repeats the route: "9 Southgate". Capitals stay (no title casing).
+  assert.equal(tidyHeadsign('9 Southgate', '9'), 'Southgate');
+  assert.equal(tidyHeadsign('360 Lewis Farms Super Express', '360'), 'Lewis Farms Super Express');
+  assert.equal(tidyHeadsign('UBC', '17'), 'UBC');
+  // The STL destinations are kept as written.
+  assert.equal(tidyHeadsign('Métro Montmorency', '70'), 'Métro Montmorency');
+  assert.equal(tidyHeadsign('12 Pont-Viau', '12'), 'Pont-Viau');
+});
+
+test('scheduled departures have the shape of the real-time board', async () => {
+  stubFetch({
+    '/v5/stoptimes': transitous(
+      stopTimesPayload(NOW, [
+        { minutes: -5 },
+        { minutes: 4, routeId: 'OCTO2658E', shortName: '58', headsign: 'Saint-Vincent-De-Paul' },
+        { minutes: 2 },
+      ]),
+    ),
+  });
+  const board = await scheduledDepartures({ id: '47012', routes: [] }, { now: NOW });
+  assert.deepEqual(
+    board.map(({ route, minutes, realtime, headsign }) => [route, minutes, realtime, headsign]),
+    [
+      ['70', 2, false, 'Métro Montmorency'],
+      ['58', 4, false, 'Saint-Vincent-De-Paul'],
+    ],
+  );
+  const filtered = await scheduledDepartures({ id: '47012', routes: ['58'] }, { now: NOW });
+  assert.deepEqual(
+    filtered.map((departure) => departure.route),
+    ['58'],
+  );
+});
+
+test('a stop description is cached for a day, and survives a failed refresh', async () => {
+  const calls = stubFetch({
+    '/v5/stoptimes': transitous(
+      stopTimesPayload(NOW, [
+        { minutes: 1, routeId: 'OCTO2658E', shortName: '58', headsign: 'Saint-Vincent-De-Paul' },
+        { minutes: 2 },
+        { minutes: 3 },
+      ]),
+    ),
+  });
+  const description = await describeStop('47012', { mono: 1000 });
+  assert.equal(formatRoutes(description), '58 → Saint-Vincent-De-Paul, 70 → Métro Montmorency');
+  assert.equal(description.name, 'Terminus Cartier Quai: 10');
+  // The trips seen at the stop name the route of a bare real-time prediction.
+  assert.deepEqual(description.trips.get('T0'), {
+    route: '58',
+    headsign: 'Saint-Vincent-De-Paul',
+  });
+  await describeStop('47012', { mono: 1000 + 3_600_000 });
+  // One description: one request per service period of the stop.
+  assert.equal(calls.length, 2);
+  assert.equal(knownStop('47012'), description);
+
+  restoreFetch();
+  stubFetch({ '/v5/stoptimes': { status: 503, body: 'down' } });
+  const stale = await describeStop('47012', { mono: 1000 + 2 * 86_400_000 });
+  assert.equal(stale, description);
+  assert.equal(await describeStop('00000', { mono: 1000 }), null);
+});
+
+test('a route serving both directions lists both', async () => {
+  stubFetch({
+    '/v5/stoptimes': transitous(
+      stopTimesPayload(NOW, [
+        { minutes: 1, headsign: 'West' },
+        { minutes: 2, headsign: 'East' },
+        { minutes: 3, headsign: 'West' },
+      ]),
+    ),
+  });
+  assert.equal(formatRoutes(await describeStop('47012', { mono: 1000 })), '70 → West/East');
+});
+
+test('distances', () => {
+  assert.equal(distanceMeters(HOME, HOME), 0);
+  const oneKmNorth = { lat: HOME.lat + 1 / 111.2, lon: HOME.lon };
+  assert.ok(Math.abs(distanceMeters(HOME, oneKmNorth) - 1000) < 5);
+});
+
+test('a hostile headsign is cut and read in linear time', () => {
+  const hostile = `a${' '.repeat(80_000)}b`;
+  const started = performance.now();
+  const value = tidyHeadsign(hostile, '10');
+  assert.ok(performance.now() - started < 300, 'quadratic regex');
+  assert.ok(value.length <= 200);
+  assert.equal(tidyHeadsign(`x${' '.repeat(1000)}~ y`, '').length <= 200, true);
+});
+
+test('the stop description ages on the monotonic clock, never on the wall clock', async (t) => {
+  const calls = stubFetch({
+    '/v5/stoptimes': transitous(stopTimesPayload(NOW, [{ minutes: 1 }])),
+  });
+  // Two requests per description: the two service periods of the stop.
+  await describeStop('47012', { mono: 5_000_000 });
+  // A wall clock jumping a day ahead ages nothing.
+  t.mock.method(Date, 'now', () => NOW + 86_400_000 * 3);
+  await describeStop('47012', { mono: 5_000_000 + 1000 });
+  assert.equal(calls.length, 2);
+  // A time before the recorded one is stale, never fresh.
+  await describeStop('47012', { mono: 4_000_000 });
+  assert.equal(calls.length, 4);
+  await describeStop('47012', { mono: 4_000_000 + 2000 });
+  assert.equal(calls.length, 4);
+});

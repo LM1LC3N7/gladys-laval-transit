@@ -1,0 +1,200 @@
+[
+  {
+    "name": "a paused source is still read",
+    "file": "src/api/http.js",
+    "from": "if (left > 0) throw new SourcePausedError",
+    "to": "if (false) throw new SourcePausedError"
+  },
+  {
+    "name": "a 429 does not pause",
+    "file": "src/api/http.js",
+    "from": "response.status === 429 || response.status >= 500",
+    "to": "response.status >= 500"
+  },
+  {
+    "name": "Retry-After ignored",
+    "file": "src/api/http.js",
+    "from": "Math.max(growing, asked ?? 0)",
+    "to": "growing"
+  },
+  {
+    "name": "no 6 h cap",
+    "file": "src/api/http.js",
+    "from": "return Math.min(PAUSE_MAX_MS, Math.max(growing, asked ?? 0));",
+    "to": "return Math.max(growing, asked ?? 0);"
+  },
+  {
+    "name": "the pause does not grow",
+    "file": "src/api/http.js",
+    "from": "PAUSE_MIN_MS * 2 ** Math.min(",
+    "to": "PAUSE_MIN_MS * 1 ** Math.min("
+  },
+  {
+    "name": "a success does not lift the pause",
+    "file": "src/api/http.js",
+    "from": "    recordSuccess(key);\n",
+    "to": "\n"
+  },
+  {
+    "name": "Retry-After date read on our clock",
+    "file": "src/api/http.js",
+    "from": "Number.isFinite(serverNow) ? serverNow : wallNow",
+    "to": "wallNow"
+  },
+  {
+    "name": "streamed body unbounded",
+    "file": "src/api/http.js",
+    "from": "if (size > maxBytes) throw",
+    "to": "if (false) throw"
+  },
+  {
+    "name": "announced body unbounded",
+    "file": "src/api/http.js",
+    "from": "Number.isFinite(announced) && announced > maxBytes",
+    "to": "false"
+  },
+  {
+    "name": "a saved pause past 6 h accepted",
+    "file": "src/api/http.js",
+    "from": "|| left > PAUSE_MAX_MS) continue",
+    "to": ") continue"
+  },
+  {
+    "name": "pause saved without the wall clock",
+    "file": "src/api/http.js",
+    "from": "entries[key] = { until: wallNow + left,",
+    "to": "entries[key] = { until: left,"
+  },
+  {
+    "name": "restored pause on the wall clock",
+    "file": "src/api/http.js",
+    "from": "pauses.set(key, { until: monoNow + left, failures })",
+    "to": "pauses.set(key, { until: left, failures })"
+  },
+  {
+    "name": "a pause decided on the wall clock",
+    "file": "src/api/http.js",
+    "from": "return Math.max(0, pause.until - clock.monotonic());",
+    "to": "return Math.max(0, pause.until - clock.now());"
+  },
+  {
+    "name": "getConfig not tried again",
+    "file": "src/configLoader.js",
+    "from": "      timer = timers.setTimeout(() => attempt(current), delayMs);\n",
+    "to": "\n"
+  },
+  {
+    "name": "getConfig spacing not capped",
+    "file": "src/configLoader.js",
+    "from": "Math.min(delayMs * 2, CONFIG_RETRY_MAX_MS)",
+    "to": "delayMs * 2"
+  },
+  {
+    "name": "an old connection's config applied",
+    "file": "src/configLoader.js",
+    "from": "    if (current !== generation) return;\n    delayMs = CONFIG_RETRY_FIRST_MS;",
+    "to": "    delayMs = CONFIG_RETRY_FIRST_MS;"
+  },
+  {
+    "name": "paused feed without its message",
+    "file": "src/api/realtime.js",
+    "from": "if (err instanceof SourcePausedError) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "route filter ignored",
+    "file": "src/api/realtime.js",
+    "from": "if (stop.routes.length > 0 && !stop.routes.includes(",
+    "to": "if (false && !stop.routes.includes("
+  },
+  {
+    "name": "spaced source: no wait for the slot",
+    "file": "src/api/http.js",
+    "from": "if (wait > 0) await spacingSleep(wait);",
+    "to": "if (false) await spacingSleep(wait);"
+  },
+  {
+    "name": "spaced source: gap since the last request not checked",
+    "file": "src/api/http.js",
+    "from": "    if (!(gap > 0)) break;",
+    "to": "    break;"
+  },
+  {
+    "name": "spaced source: first slot of a run at once",
+    "file": "src/api/http.js",
+    "from": "    next: clock.monotonic() + ms * spacingScale,",
+    "to": "    next: clock.monotonic(),"
+  },
+  {
+    "name": "shutdown does not cut the waits",
+    "file": "src/api/http.js",
+    "from": "  spacingStopped = true;\n  for (const cancel of [...spacingWaits]) cancel();",
+    "to": "  spacingStopped = true;"
+  },
+  {
+    "name": "Umo <Error> read as an empty board",
+    "file": "src/network.js",
+    "from": "  if (error) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "Umo answer without its body read as empty",
+    "file": "src/network.js",
+    "from": "if (!/<body\\b[^>]*>/.test(text) || !/<\\/body>\\s*$/.test(text)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "Umo epoch not strict",
+    "file": "src/network.js",
+    "from": "if (!/^\\d{12,14}$/.test(epochTime ?? '')) continue;",
+    "to": "if (!epochTime) continue;"
+  },
+  {
+    "name": "Umo shouldRetry does not pause",
+    "file": "src/api/realtime.js",
+    "from": "      recordSourceFailure(url);\n",
+    "to": "\n"
+  },
+  {
+    "name": "stop feed cache never expires",
+    "file": "src/api/realtime.js",
+    "from": "if (cached?.feed && mono - cached.mono >= 0 && mono - cached.mono < maxAgeMs) {",
+    "to": "if (cached?.feed) {"
+  },
+  {
+    "name": "stop feed body unbounded",
+    "file": "src/api/realtime.js",
+    "from": "await readText(config, url, 'Predictions', stopFeed.maxBytes);",
+    "to": "await readText(config, url, 'Predictions');"
+  },
+  {
+    "name": "old messages not unknown",
+    "file": "src/api/realtime.js",
+    "from": "  if (mono - cached.mono < 0 || mono - cached.mono > maxAgeMs) return null;\n",
+    "to": "\n"
+  },
+  {
+    "name": "outage publishes 'no message'",
+    "file": "src/devices/stop.js",
+    "from": "text: LABELS[config.language].unknownMessages,",
+    "to": "text: LABELS[config.language].noMessage,"
+  },
+  {
+    "name": "messages text unbounded",
+    "file": "src/devices/stop.js",
+    "from": "return text.length > MAX_MESSAGES_TEXT",
+    "to": "return false"
+  },
+  {
+    "name": "message length unbounded",
+    "file": "src/network.js",
+    "from": "return text.length > max ?",
+    "to": "return false ?"
+  },
+  {
+    "name": "a pause begun during the wait for a slot ignored",
+    "file": "src/api/http.js",
+    "from": "  if (leftAfter > 0) throw new SourcePausedError",
+    "to": "  if (false) throw new SourcePausedError"
+  }
+]

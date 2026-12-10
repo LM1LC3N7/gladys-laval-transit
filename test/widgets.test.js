@@ -1,77 +1,117 @@
-import { test } from 'node:test';
+// -----------------------------------------------------------------------------
+// Dashboard widgets: every content must pass the SDK's own validator (the
+// vocabulary and the budget the core enforces), and no failure may reach the
+// dashboard as an exception.
+// -----------------------------------------------------------------------------
+
+import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { buildDiscoveredDevices } from '../src/devices/index.js';
-import { simulateLanSession } from '../src/devices/plug.js';
-import { DEMO_STATUS_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
+import { createFakeGladys } from './helpers/fakeGladys.js';
+import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
+import { umoPredictions, umoRoute } from './helpers/fixtures.js';
 import { normalizeConfig } from '../src/config.js';
+import { clearReadings } from '../src/devices/readings.js';
+import { clearRealtimeCache } from '../src/api/realtime.js';
+import { departuresContent } from '../src/widgets/index.js';
+import { truncate, WIDGETS } from '../src/widgets/index.js';
 
-const gladys = createFakeGladys();
-const config = normalizeConfig();
-const demoStatus = WIDGETS[DEMO_STATUS_WIDGET];
+const FEED = 'publicXMLFeed';
 
-// What the SDK passes to onWidgetGet, plus the config index.js adds.
-const getContent = (cfg = config) =>
-  demoStatus.get(gladys, { settings: {}, language: 'en', units: 'metric', config: cfg });
+const config = normalizeConfig({ stops: '47012', language: 'fr' });
 
-test('the demo_status content is rendered exactly as sent', async () => {
-  // [] = nothing the core would drop, truncate or trim to the content budget.
-  assert.deepEqual(validateWidgetContent(await getContent()), []);
+function routes(extra = {}) {
+  return {
+    [FEED]: umoRoute({
+      47012: umoPredictions(
+        Date.now(),
+        Array.from({ length: 12 }, (_, index) => ({
+          route: index % 2 ? '58' : '70',
+          minutes: index * 4 + 1,
+          trip: `T${index}`,
+        })),
+      ),
+    }),
+    ...extra,
+  };
+}
+
+function assertValid(content) {
+  assert.deepEqual(validateWidgetContent(content), []);
+}
+
+beforeEach(() => {
+  clearReadings();
+  clearRealtimeCache();
+});
+afterEach(() => restoreFetch());
+
+test('the departures board is valid and capped', async () => {
+  stubFetch(routes());
+  const content = await WIDGETS.departures(createFakeGladys(), {
+    settings: { stop: 'transit-stop:47012' },
+    config,
+  });
+  assertValid(content);
+  const board = content.components.find((component) => component.type === 'status');
+  assert.equal(board.items.length, 8);
+  // Umo gives no delay: every real-time departure on time.
+  assert.ok(board.items.every((item) => item.color !== 'warning'));
 });
 
-test('the degraded plug connection content is valid too', async () => {
-  simulateLanSession(false);
-  try {
-    const content = await getContent();
-    assert.deepEqual(validateWidgetContent(content), []);
-    const status = content.components.find((component) => component.type === 'status');
-    assert.ok(
-      status.items.some((item) => item.color === 'warning'),
-      'degraded shows a warning',
+test('no line card at the STL, nor bike card', () => {
+  assert.deepEqual(Object.keys(WIDGETS).sort(), ['departures']);
+});
+
+test('failures become a card that says what is wrong', async () => {
+  stubFetch(routes({ [FEED]: { status: 403, body: '' } }));
+  const refused = await WIDGETS.departures(createFakeGladys(), {
+    settings: { stop: 'transit-stop:47012' },
+    config,
+  });
+  assertValid(refused);
+  // An open feed: nothing about a key.
+  assert.match(refused.components[0].text.en, /could not be read right now/);
+
+  const unset = await WIDGETS.departures(createFakeGladys(), { settings: {}, config });
+  assertValid(unset);
+  assert.match(unset.components[0].text.en, /Choose a stop/);
+});
+
+test('a slow API gets a loading card rather than a dashboard error', async () => {
+  // An answer that comes, but long after the card's deadline.
+  globalThis.fetch = () =>
+    new Promise((resolve) =>
+      setTimeout(() => resolve({ ok: false, status: 503, text: async () => '' }), 100),
     );
-  } finally {
-    simulateLanSession(true);
-  }
-});
-
-test('the live tiles reference features the integration publishes', async () => {
-  const featureIds = new Set(
-    buildDiscoveredDevices(gladys, config).flatMap((device) =>
-      device.features.map((feature) => feature.external_id),
-    ),
+  const content = await WIDGETS.departures(
+    createFakeGladys(),
+    { settings: { stop: 'transit-stop:47012' }, config },
+    { deadlineMs: 10 },
   );
-  const liveTiles = (await getContent()).components.filter((c) => c.device_feature);
-  assert.ok(liveTiles.length > 0, 'the template demonstrates a device-bound tile');
-  for (const tile of liveTiles) {
-    assert.ok(featureIds.has(tile.device_feature), `unknown feature ${tile.device_feature}`);
-  }
+  assertValid(content);
+  assert.match(content.components[0].text.en, /longer than usual/);
 });
 
-test('every button action of the content is handled and answers a short toast', async () => {
-  const buttons = (await getContent()).components.filter((c) => c.type === 'button' && c.action);
-  assert.ok(buttons.length > 0, 'the template demonstrates a widget action');
-  for (const { action } of buttons) {
-    const message = await demoStatus.action(gladys, {
-      actionKey: action.key,
-      params: action.params ?? {},
-      settings: {},
-      config,
-    });
-    assert.ok(message.en, 'the toast carries at least the mandatory `en` text');
-    assert.ok(message.en.length <= 200, 'toasts are capped at 200 characters');
-  }
+test('truncate', () => {
+  assert.equal(truncate('abc', 5), 'abc');
+  assert.equal(truncate('abcdef', 5), 'abcd…');
 });
 
-test('an unknown widget action fails, so the user sees the error', async () => {
-  await assert.rejects(
-    demoStatus.action(gladys, { actionKey: 'unknown', params: {}, settings: {}, config }),
-    /Unknown widget action/,
-  );
+test('a scheduled board is grey, marked "~", and asks for no key', () => {
+  const now = Math.floor(Date.now() / 1000);
+  const content = departuresContent('Arrêt', [
+    { route: '70', headsign: 'Métro Montmorency', minutes: 5, time: now + 300, realtime: false },
+  ]);
+  assertValid(content);
+  const board = content.components.find((component) => component.type === 'status');
+  assert.equal(board.items[0].color, 'neutral');
+  assert.match(board.items[0].value, /^~5 min$/);
+  assert.equal(content.components.at(-1).text.fr, '~ horaire prévu.');
 });
 
-test('refreshWidgets nudges every widget', () => {
-  const fresh = createFakeGladys();
-  refreshWidgets(fresh);
-  assert.deepEqual(fresh.fake.widgetRefreshes, Object.keys(WIDGETS));
+test('an empty board says so', () => {
+  const content = departuresContent('Arrêt', []);
+  assertValid(content);
+  assert.match(content.components[1].text.fr, /Aucun passage/);
 });
