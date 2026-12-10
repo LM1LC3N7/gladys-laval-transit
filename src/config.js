@@ -42,8 +42,8 @@ export const DEFAULT_CONFIG = {
   // below — the core only schedules up to one tick a minute), and the ticks
   // that fall inside the configured interval are dropped by the integration.
   //   - departures are countdowns: every 30 s by default. The STL feed is
-  //     read stop by stop, one request every 10.5 s at most for the whole
-  //     integration (the Umo terms): beyond two or three stops, each stop is
+  //     read stop by stop, one request every 11 s at most for the whole
+  //     integration (the Umo terms): beyond two stops, each stop is
   //     refreshed as often as the spacing allows, never faster;
   //   - the line status changes a few times a day: every two minutes is
   //     plenty (720 requests a day);

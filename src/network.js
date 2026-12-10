@@ -46,21 +46,53 @@ export const MAX_MESSAGE_LENGTH = 300;
 export class UmoFeedError extends Error {
   /**
    * @param {string} message the feed's own words, bounded
-   * @param {{ retry: boolean }} details `shouldRetry` of the feed: a passing
-   *   condition (too many requests, server busy) rather than a wrong request
+   * @param {{ retry: boolean, otherStop?: boolean }} details `retry`:
+   *   `shouldRetry` of the feed, a passing condition (too many requests,
+   *   server busy) rather than a wrong request, or an unreadable answer;
+   *   `otherStop`: predictions only for stop ids the table does not know (a
+   *   new GTFS period changed them)
    */
-  constructor(message, { retry }) {
+  constructor(message, { retry, otherStop = false }) {
     super(message);
     this.name = 'UmoFeedError';
     this.retry = retry;
+    this.otherStop = otherStop;
   }
 }
 
-// The attributes of one XML element: `name="value"` pairs, unescaped.
+/** The most characters of an <Error> text read (the message keeps 200). */
+const MAX_ERROR_TEXT = 2000;
+
+/**
+ * The <Error> of an answer, in any form: any case, self-closed, its text
+ * longer than read, its closing tag missing. Null without one.
+ * @param {string} text
+ * @returns {UmoFeedError | null}
+ */
+function feedError(text) {
+  const open = /<error\b([^>]*)>/i.exec(text);
+  if (!open) return null;
+  const selfClosed = open[1].trimEnd().endsWith('/');
+  const { shouldRetry } = attributes(open[1]);
+  const after = selfClosed
+    ? ''
+    : text.slice(open.index + open[0].length, open.index + open[0].length + MAX_ERROR_TEXT);
+  const words = after.split(/<\/error\s*>/i)[0].replace(/<[^>]*>?/g, ' ');
+  return new UmoFeedError(cleanText(unescapeXml(words), 200) || 'Umo error', {
+    retry:
+      String(shouldRetry ?? '')
+        .trim()
+        .toLowerCase() === 'true',
+  });
+}
+
+// The attributes of one XML element: `name="value"` or `name='value'` pairs,
+// unescaped.
 const attributes = (text) => {
   const found = Object.create(null);
-  for (const [, key, value] of text.matchAll(/([\w-]+)="([^"]*)"/g)) {
-    found[key] = unescapeXml(value);
+  const pairs = text.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g);
+  for (const [, key, double, single] of pairs) {
+    found[key] = unescapeXml(double ?? single);
   }
   return found;
 };
@@ -90,6 +122,9 @@ export function cleanText(value, max = MAX_MESSAGE_LENGTH) {
   const text = String(value ?? '')
     // eslint-disable-next-line no-control-regex -- the control characters are what is removed
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    // The bidirectional controls (U+202E reverses what follows) and the
+    // invisible marks: a feed text shown on a device is never reordered.
+    .replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
@@ -125,42 +160,55 @@ export function headsignOfTitle(title) {
  * (`stopTag`, the GTFS stop_id without its period), per direction, the coming
  * vehicles: `epochTime` in milliseconds, `tripTag`. A route without coming
  * vehicles answers `dirTitleBecauseNoPredictions` and no <prediction>: a
- * valid empty board. An <Error> is not a board: it is thrown
- * (`UmoFeedError`), so an agency or a stop withdrawn from the feed shows as
- * an outage, never as "no departure". An answer without its <body> root is
- * unreadable, never empty.
+ * valid empty board. An <Error> in any form (any case, self-closed, without
+ * its closing tag) is not a board: it is thrown (`UmoFeedError`), so an
+ * agency or a stop withdrawn from the feed shows as an outage, never as "no
+ * departure". An answer without its <body> root, an HTML page, or a body
+ * without any <predictions> is unreadable, never empty; predictions only for
+ * stop ids other than `stopIds` (the table's ids of the stop) are refused.
  *
  * No dependency for a flat document of four element types: the elements are
  * read with regular expressions, each match bounded by the body size
  * (UMO_MAX_BYTES), so the reading stays linear.
  *
  * @param {string} xml
+ * @param {string[]} [stopIds] the Umo stop tags of the stop asked for
  * @returns {{ timestamp: undefined, stopTimes: object[],
  *   messages: { route: string, text: string, priority: string }[] }}
  */
-export function parseUmoPredictions(xml) {
+export function parseUmoPredictions(xml, stopIds = []) {
   const text = String(xml ?? '');
-  const error = /<Error\b([^>]*)>([\s\S]{0,2000}?)<\/Error>/.exec(text);
-  if (error) {
-    const { shouldRetry } = attributes(error[1]);
-    throw new UmoFeedError(cleanText(unescapeXml(error[2]), 200) || 'Umo error', {
-      retry: shouldRetry === 'true',
-    });
-  }
-  if (!/<body\b[^>]*>/.test(text) || !/<\/body>\s*$/.test(text)) {
+  const error = feedError(text);
+  if (error) throw error;
+  if (/<html\b/i.test(text) || !/<body\b[^>]*>/.test(text) || !/<\/body>\s*$/.test(text)) {
     throw new UmoFeedError('Umo answer without its <body>: unreadable or cut short', {
       retry: true,
     });
   }
+  // A stop answers one <predictions> per route calling there, even without a
+  // coming vehicle: a body without any is unreadable, never "no departure".
+  const blocks = [
+    ...text.matchAll(/<predictions\b([^>]*?)(?:\/>|>([\s\S]*?)<\/predictions>)/g),
+  ].map((block) => ({ ...attributes(block[1]), inner: block[2] ?? '' }));
+  if (!blocks.some((block) => block.routeTag && block.stopTag)) {
+    throw new UmoFeedError('Umo answer without any <predictions>: unreadable', { retry: true });
+  }
+  const wanted = new Set(stopIds);
+  if (wanted.size > 0 && !blocks.some((block) => wanted.has(block.stopTag))) {
+    const tags = [...new Set(blocks.map((block) => block.stopTag))].join(', ');
+    throw new UmoFeedError(
+      `Umo predictions for other stop ids (${cleanText(tags, 80)}): the stop table may be out of date`,
+      { retry: false, otherStop: true },
+    );
+  }
   const stopTimes = [];
   const messages = [];
-  const blocks = text.matchAll(/<predictions\b([^>]*)>([\s\S]*?)<\/predictions>/g);
   for (const block of blocks) {
-    const { routeTag, routeTitle, stopTag } = attributes(block[1]);
+    const { routeTag, routeTitle, stopTag, inner } = block;
     if (!routeTag || !stopTag) continue;
     const route = routeOfTag(routeTag);
     const headsign = headsignOfTitle(routeTitle);
-    for (const prediction of block[2].matchAll(/<prediction\b([^>]*)\/>/g)) {
+    for (const prediction of inner.matchAll(/<prediction\b([^>]*)\/>/g)) {
       if (stopTimes.length >= MAX_PREDICTIONS) break;
       const { epochTime, tripTag, isDeparture } = attributes(prediction[1]);
       // Strict: an empty or decimal epoch is not a time.
@@ -177,7 +225,7 @@ export function parseUmoPredictions(xml) {
         ...(isDeparture === 'true' ? { departure: event } : { arrival: event }),
       });
     }
-    for (const message of block[2].matchAll(/<message\b([^>]*?)\/?>/g)) {
+    for (const message of inner.matchAll(/<message\b([^>]*?)\/?>/g)) {
       const { text: words, priority } = attributes(message[1]);
       const clean = cleanText(words);
       if (!clean || messages.length >= MAX_MESSAGES) continue;
@@ -194,9 +242,13 @@ export function parseUmoPredictions(xml) {
 
 export const NETWORK = {
   /** The operator, as riders call it. */
-  operator: 'STL',
-  /** The device names start with it: "STL – Terminus Cartier Quai: 10". */
-  stopPrefix: 'STL – ',
+  /**
+   * The network, as the texts name it: the city, never the operator's marks
+   * (the STL reserves them to its prior written consent; TODO.md "Decisions").
+   */
+  operator: 'Laval',
+  /** The device names start with it: "Laval – Terminus Cartier Quai: 10". */
+  stopPrefix: 'Laval – ',
   /** The language of the texts when the user did not choose one: Laval speaks French. */
   defaultLanguage: 'fr',
   /** STL stop codes are five digits ("46417"), never padded. */
@@ -248,8 +300,12 @@ export const NETWORK = {
       url: (code) => `${UMO_FEED}?command=predictions&a=stl&stopId=${encodeURIComponent(code)}`,
       parse: parseUmoPredictions,
       maxBytes: UMO_MAX_BYTES,
-      /** The Umo terms: one request every 10 s at most; a margin on top. */
-      minIntervalMs: 10_500,
+      /**
+       * The Umo terms: one request every 10 s at most. 1 s of margin between
+       * two starts: the network latency may bring two requests closer on
+       * Umo's side than they left here.
+       */
+      minIntervalMs: 11_000,
       /** The service messages of the stop's routes come with the predictions. */
       messages: true,
     },

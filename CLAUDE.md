@@ -144,7 +144,7 @@ cards.
   pauses run on the monotonic clock and are saved in `/data/pauses.json`
   dated on the wall clock; bodies are read up to 8 MB (errors 64 KB, a stop
   of the Umo feed 256 KB). A spaced source (`setSourceSpacing`: the Umo
-  feed, 10.5 s) gives one slot at a time on the monotonic clock, checked
+  feed, 11 s) gives one slot at a time on the monotonic clock, checked
   again against the start of the last request sent; the first slot of a run
   comes one interval after the start; `stopSpacing` (shutdown) drops the
   requests waiting for a slot. An Umo `<Error shouldRetry="true">` pauses
@@ -188,7 +188,7 @@ cards.
 - Vehicle positions (Umo `vehicleLocations`), if a "where is my bus" feature
   is wanted: it would share the 10 s spacing.
 - `predictionsForMultiStops` (one request for many stops) needs the route
-  of each stop: it would lift the "one stop per 10.5 s" limit.
+  of each stop: it would lift the "one stop per 11 s" limit.
 - Port the guards of `src/api/http.js` and `src/configLoader.js` to the
   sister repositories.
 - Ask the Transitous team for an explicit OK before the integration gets many

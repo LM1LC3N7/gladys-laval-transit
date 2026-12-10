@@ -14,9 +14,9 @@ the notes of the version's GitHub Release.
 
 - First version, derived from gladys-mississauga-transit (the code base shared
   with gladys-ttc, gladys-stm and the other Canadian networks).
-- Next departures of every STL (Laval) stop, in real time, without any key or
+- Next departures of every Laval stop, in real time, without any key or
   account: the Umo public XML feed of the STL, read stop by stop, one request
-  every 10.5 s at most for the whole integration (the feed's terms).
+  every 11 s at most for the whole integration (the feed's terms ask for 10 s).
 - A "Service messages" feature on each stop: the detours and stops not served
   the STL attaches to the routes of the stop, read with the predictions.
 - Stops near the house suggested in the Discover tab; stop search by name or

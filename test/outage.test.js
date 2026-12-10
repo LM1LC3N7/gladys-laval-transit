@@ -115,6 +115,18 @@ test('an outage starts at the third failure in a row, or 5 minutes after the fir
   assert.equal(recordReadFailure('c', null, OUTAGE_AFTER_MS).entered, true);
 });
 
+test('two failures five minutes apart are an outage on their own (review r1, m6)', () => {
+  assert.equal(OUTAGE_AFTER_MS, 5 * 60_000);
+  recordReadFailure('d', null, 1_000);
+  assert.equal(recordReadFailure('d', null, 1_000 + 4 * 60_000).inOutage, false);
+  recordReadSuccess('d');
+  recordReadFailure('e', null, 1_000);
+  assert.deepEqual(recordReadFailure('e', null, 1_000 + 5 * 60_000), {
+    entered: true,
+    inOutage: true,
+  });
+});
+
 test('a stop whose feed keeps failing shows 999, no route, "no data", messages unknown, then recovers', async () => {
   const gladys = createdGladys();
   let reports = 0;
@@ -180,6 +192,7 @@ test('every created device in outage: the integration is not "connected"', async
   const status = describeStatus(gladys, config);
   assert.equal(status.connected, false);
   assert.match(status.message.en, /Every device shows/);
+  assert.doesNotMatch(`${status.message.en} ${status.message.fr}`, /\bSTL\b/);
 });
 
 test('the feed withdrawn (an <Error> for the agency) is an outage, never old values', async () => {
@@ -195,4 +208,5 @@ test('the feed withdrawn (an <Error> for the agency) is an outage, never old val
   assert.equal(lastText(gladys, `${STOP_ID}:departures`), NO_DATA_SUMMARY.fr);
   const status = describeStatus(gladys, config);
   assert.match(status.message.fr, /retiré/);
+  assert.doesNotMatch(`${status.message.en} ${status.message.fr}`, /\bSTL\b/);
 });

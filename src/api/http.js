@@ -152,6 +152,12 @@ function recordSuccess(key) {
  * @type {Map<string, number>}
  */
 const bodyFailures = new Map();
+/**
+ * The answers read as failures in a row (a "try later" in a 200), per source
+ * key: `recordSourceFailure`.
+ * @type {Map<string, number>}
+ */
+const answerFailures = new Map();
 /** The source key of each response `request` returned. */
 const responseKeys = new WeakMap();
 
@@ -169,6 +175,7 @@ export function pausedFor(url) {
 export function clearPauses() {
   pauses.clear();
   bodyFailures.clear();
+  answerFailures.clear();
 }
 
 // --- Pauses in /data ----------------------------------------------------------
@@ -284,6 +291,7 @@ export async function resetPauseStore() {
   loadTimer = null;
   pauses.clear();
   bodyFailures.clear();
+  answerFailures.clear();
 }
 
 // --- Spacing -------------------------------------------------------------------
@@ -408,7 +416,21 @@ export function clearSpacing() {
  * @param {string} url
  */
 export function recordSourceFailure(url) {
-  recordFailure(sourceKey(url), null);
+  const key = sourceKey(url);
+  // The 200 that carried the answer lifted the pause: the count kept here
+  // makes the pause grow at each "later" in a row (1, 2, 4… min).
+  const failures = (answerFailures.get(key) ?? 0) + 1;
+  answerFailures.set(key, failures);
+  recordFailure(key, null, failures);
+}
+
+/**
+ * The source of `url` answered something readable: the "later" answers in a
+ * row start again from one.
+ * @param {string} url
+ */
+export function recordSourceAnswer(url) {
+  answerFailures.delete(sourceKey(url));
 }
 
 // --- Requests -----------------------------------------------------------------

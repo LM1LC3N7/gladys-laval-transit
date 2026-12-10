@@ -72,7 +72,7 @@ test('one device per watched stop, no line nor bike device at the STL', () => {
   );
   assert.deepEqual(
     devices.map((device) => device.name),
-    ['STL – Terminus Cartier Quai: 10', 'Bus to work'],
+    ['Laval – Terminus Cartier Quai: 10', 'Bus to work'],
   );
   assert.deepEqual(
     devices.map((device) => device.external_id),
@@ -244,7 +244,7 @@ test('a stop code missing from the stop table says so', async () => {
   const unknown = normalizeConfig({ stops: '99999' });
   const [blueprint] = buildBlueprints(createFakeGladys(), unknown);
   await assert.rejects(blueprint.read(unknown), (err) =>
-    /n’est pas dans la liste des arrêts STL/.test(err.userMessage.fr),
+    /n’est pas dans la liste des arrêts Laval/.test(err.userMessage.fr),
   );
 });
 
@@ -333,5 +333,5 @@ test('search_stops still lists the stops when Transitous does not answer', async
     fields: { query: 'zzzz qqqq' },
     config,
   });
-  assert.match(none.en, /No STL stop matches/);
+  assert.match(none.en, /No Laval stop matches/);
 });

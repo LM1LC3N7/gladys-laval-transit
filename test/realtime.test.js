@@ -37,7 +37,14 @@ import {
   UmoFeedError,
 } from '../src/network.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
-import { CARTIER, SAINT_EUSEBE, umoError, umoPredictions, umoRoute } from './helpers/fixtures.js';
+import {
+  CARTIER,
+  SAINT_EUSEBE,
+  SAINT_HUBERT,
+  umoError,
+  umoPredictions,
+  umoRoute,
+} from './helpers/fixtures.js';
 
 const { name, version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const NOW_MS = 1_796_868_000_000;
@@ -112,6 +119,94 @@ test('an answer without its body, or cut short, is unreadable, never empty', () 
   for (const text of ['', '<html>Maintenance</html>', cartierBoard().slice(0, 300), 'null']) {
     assert.throws(() => parseUmoPredictions(text), UmoFeedError, JSON.stringify(text));
   }
+});
+
+// Review r1, I2: every form of <Error>, and every body without a board, is
+// refused; none is ever read as "no departure".
+const HEAD =
+  '<?xml version="1.0" encoding="utf-8" ?> \n' +
+  '<body copyright="All data copyright Societe de transport de Laval 2026.">\n';
+
+test('an <Error> in any form is an error: self-closed, any case, long, unclosed, quoted either way', () => {
+  const forms = [
+    [`${HEAD}<Error shouldRetry="true"/>\n</body>\n`, true],
+    [`${HEAD}<Error shouldRetry="false" />\n</body>\n`, false],
+    [`${HEAD}<error shouldRetry="true">Server busy</error>\n</body>\n`, true],
+    [`${HEAD}<error shouldRetry="false">Stop 99999 is not valid</error>\n</body>\n`, false],
+    [
+      `${HEAD}<Error shouldRetry="True">Server busy</Error>\n<predictions routeTag="70O" stopTag="CP47012"/>\n</body>\n`,
+      true,
+    ],
+    [`${HEAD}<ERROR shouldRetry="TRUE">Server busy</ERROR>\n</body>\n`, true],
+    [`${HEAD}<Error shouldRetry='true'>Server busy</Error>\n</body>\n`, true],
+    [`${HEAD}<Error shouldRetry = "true">${'x'.repeat(2500)}</Error>\n</body>\n`, true],
+    [`${HEAD}<Error shouldRetry="false">Stop 99999 is not valid\n</body>\n`, false],
+    [`${HEAD}<Error>Agency parameter "a=stl" is not valid.</Error>\n</body>\n`, false],
+  ];
+  for (const [xml, retry] of forms) {
+    assert.throws(
+      () => parseUmoPredictions(xml, [CARTIER.tag]),
+      (err) => err instanceof UmoFeedError && err.retry === retry && err.message.length <= 200,
+      xml.slice(HEAD.length, HEAD.length + 60),
+    );
+  }
+  // An <Error> beside a board still wins: the answer is not trusted.
+  assert.throws(
+    () => parseUmoPredictions(cartierBoard().replace('</body>', '<Error/></body>')),
+    UmoFeedError,
+  );
+});
+
+test('a body without any <predictions>, or an HTML page, is unreadable (try later), never empty', () => {
+  const bodies = [
+    `${HEAD}</body>\n`,
+    `${HEAD}<foo/>\n</body>\n`,
+    `${HEAD}<predictions/>\n</body>\n`,
+    '<!DOCTYPE html><html><head><title>Umo</title></head><body>Maintenance</body>',
+    `<html>${HEAD}<predictions routeTag="70O" stopTag="CP47012"></predictions></body>`,
+  ];
+  for (const xml of bodies) {
+    assert.throws(
+      () => parseUmoPredictions(xml, [CARTIER.tag]),
+      (err) => err instanceof UmoFeedError && err.retry === true,
+      xml,
+    );
+  }
+});
+
+test('predictions for other stop ids only (a new GTFS period) are refused, not "no departure"', () => {
+  const other = umoPredictions(NOW_MS, [{ route: '70', minutes: 3 }], {
+    stop: { tag: 'CP99999', name: 'Ailleurs' },
+  });
+  assert.throws(
+    () => parseUmoPredictions(other, [CARTIER.tag]),
+    (err) => err instanceof UmoFeedError && err.retry === false && err.otherStop === true,
+  );
+  // The stop asked for among others: read.
+  assert.equal(parseUmoPredictions(cartierBoard(), [CARTIER.tag, 'CP99999']).stopTimes.length, 2);
+  // A self-closed <predictions> of the stop is a route without a vehicle.
+  const quiet = `${HEAD}<predictions routeTag="70O" routeTitle="70 Métro Montmorency" stopTag="CP47012" dirTitleBecauseNoPredictions="0"/>\n</body>\n`;
+  assert.deepEqual(parseUmoPredictions(quiet, [CARTIER.tag]).stopTimes, []);
+});
+
+test('the messages kept for one stop are bounded in number', () => {
+  const messages = Array.from({ length: 30 }, (_, index) => ({
+    route: '70',
+    text: `Détour numéro ${index}`,
+  }));
+  const feed = parseUmoPredictions(
+    umoPredictions(NOW_MS, [{ route: '70', minutes: 3 }], { messages }),
+  );
+  assert.equal(feed.messages.length, 10);
+});
+
+test('the bidirectional controls and invisible marks of a feed text are removed', () => {
+  assert.equal(cleanText('a\u202Ed'), 'ad');
+  assert.equal(cleanText('\u2066Détour\u2069 \u200Fsur\u061C Cartier\uFEFF'), 'Détour sur Cartier');
+  const xml = umoPredictions(NOW_MS, [{ route: '70', minutes: 3 }], {
+    messages: [{ route: '70', text: 'Détour' }],
+  }).replace('text="Détour"', 'text="D&#x202E;étour&#8295;"');
+  assert.equal(parseUmoPredictions(xml).messages[0].text, 'Détour');
 });
 
 test('a time that is not a whole epoch in ms is not a departure', () => {
@@ -255,6 +350,52 @@ test('the feed saying "later" pauses it like a 429: nothing sent until the pause
   assert.equal(calls.length, 1);
 });
 
+test('"later" answers in a row pause the feed longer each time (1, 2, 4, 8, 16 min), a good read starts again', async () => {
+  const clock = movingClock();
+  let answer = umoError('Too many requests', true);
+  const calls = stubFetch({ publicXMLFeed: () => answer });
+  const [stop] = config.watched.stops;
+  const url = NETWORK.realtime.stopFeed.url('47012');
+  const minutes = [];
+  for (let round = 0; round < 5; round += 1) {
+    await assert.rejects(fetchDepartures(config, stop, { now: NOW_MS }), RealtimeApiError);
+    const left = pausedFor(url);
+    minutes.push(Math.round(left / 60_000));
+    clock.mono += left + 1;
+  }
+  assert.deepEqual(minutes, [1, 2, 4, 8, 16]);
+  answer = cartierBoard();
+  await fetchDepartures(config, stop, { now: NOW_MS });
+  clearRealtimeCache();
+  answer = umoError('Too many requests', true);
+  await assert.rejects(fetchDepartures(config, stop, { now: NOW_MS }), RealtimeApiError);
+  assert.equal(Math.round(pausedFor(url) / 60_000), 1);
+  assert.equal(calls.length, 7);
+});
+
+test('an unreadable 200 (no <predictions>) pauses the feed and is never "no departure"', async () => {
+  movingClock();
+  stubFetch({ publicXMLFeed: `${HEAD}</body>\n` });
+  const [stop] = config.watched.stops;
+  await assert.rejects(fetchDepartures(config, stop, { now: NOW_MS }), RealtimeApiError);
+  assert.ok(pausedFor(NETWORK.realtime.stopFeed.url('47012')) > 0);
+});
+
+test('a feed answering under other stop ids asks for an update of the integration, no pause', async () => {
+  movingClock();
+  stubFetch({
+    publicXMLFeed: umoPredictions(NOW_MS, [{ route: '70', minutes: 3 }], {
+      stop: { tag: 'CP99999', name: 'Ailleurs' },
+    }),
+  });
+  await assert.rejects(fetchDepartures(config, config.watched.stops[0], { now: NOW_MS }), (err) => {
+    assert.match(err.userMessage.en, /update the integration/);
+    assert.match(err.userMessage.fr, /mettez l’intégration à jour/);
+    return true;
+  });
+  assert.equal(pausedFor(NETWORK.realtime.stopFeed.url('47012')), 0);
+});
+
 test('a stop or a network the feed refuses is an error the user can read, not a pause', async () => {
   movingClock();
   stubFetch({ publicXMLFeed: umoError('Agency parameter "a=stl" is not valid.') });
@@ -275,7 +416,12 @@ test('a feed withdrawn (404, 410) is an error, never an empty board', async () =
     stubFetch({ publicXMLFeed: { status, body: '<html>Not Found</html>' } });
     await assert.rejects(
       fetchDepartures(config, config.watched.stops[0], { now: NOW_MS }),
-      RealtimeApiError,
+      (err) => {
+        assert.ok(err instanceof RealtimeApiError);
+        assert.match(err.userMessage.en, new RegExp(`HTTP ${status}.*may have been withdrawn`));
+        assert.match(err.userMessage.fr, /a peut-être été retiré/);
+        return true;
+      },
     );
   }
 });
@@ -314,10 +460,10 @@ test('the requests of the whole integration are spaced, in the real clock', asyn
     publicXMLFeed: umoRoute({
       47012: cartierBoard(),
       46417: umoPredictions(NOW_MS, [{ route: '12', minutes: 6 }], { stop: SAINT_EUSEBE }),
-      41241: umoPredictions(NOW_MS, [], { stop: SAINT_EUSEBE, emptyRoutes: ['12'] }),
+      41241: umoPredictions(NOW_MS, [], { stop: SAINT_HUBERT, emptyRoutes: ['12'] }),
     }),
   });
-  // 10.5 s scaled to 210 ms.
+  // 11 s scaled to 220 ms.
   setSpacingScale(0.02);
   const starts = [];
   const fetchStub = globalThis.fetch;
@@ -333,7 +479,7 @@ test('the requests of the whole integration are spaced, in the real clock', asyn
   assert.equal(calls.length, 3);
   for (let index = 1; index < starts.length; index += 1) {
     assert.ok(
-      starts[index] - starts[index - 1] >= 200,
+      starts[index] - starts[index - 1] >= 215,
       `requests ${index - 1} and ${index} ${Math.round(starts[index] - starts[index - 1])} ms apart`,
     );
   }

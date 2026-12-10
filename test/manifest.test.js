@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { ACTIONS } from '../src/devices/index.js';
 import { DEFAULT_CONFIG, GLADYS_POLL_FREQUENCIES_MS, gladysPollFrequency } from '../src/config.js';
 import {
@@ -453,4 +453,35 @@ test('the catalog countries: Canada, which needs Gladys >= 5.3.0', () => {
     .slice(1)
     .map(Number);
   assert.ok(major > 5 || (major === 5 && minor >= 3), 'countries needs Gladys 5.3.0');
+});
+
+// Review r1, I1: the STL reserves its marks to its prior written consent, so
+// "STL" names nothing the user reads; the notice, the attribution and the
+// data source say "Société de transport de Laval" in full.
+const STL = /\bSTL\b/;
+
+test('"STL" is never a displayed name: manifest, network names, code texts', async () => {
+  const strings = [];
+  const walk = (value) => {
+    if (typeof value === 'string') strings.push(value);
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+  };
+  walk(manifest);
+  for (const text of strings) assert.doesNotMatch(text, STL, text);
+  assert.doesNotMatch(NETWORK.operator, STL);
+  assert.doesNotMatch(NETWORK.stopPrefix, STL);
+  assert.match(NETWORK.stopPrefix, /^Laval – $/);
+  const widget = manifest.widgets.find((entry) => /departures/i.test(JSON.stringify(entry)));
+  assert.match(JSON.stringify(widget), /Laval departures/);
+  assert.match(JSON.stringify(widget), /Passages Laval/);
+  // Every text the code can show is built outside the comments.
+  const root = new URL('../src/', import.meta.url);
+  const files = (await readdir(root, { recursive: true })).filter((name) => name.endsWith('.js'));
+  assert.ok(files.length > 10);
+  for (const file of files) {
+    const code = (await readFile(new URL(file, root), 'utf8'))
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    assert.doesNotMatch(code, STL, file);
+  }
 });

@@ -3,8 +3,8 @@
   "type": "device",
   "name": "Laval Transit",
   "description": {
-    "en": "Next STL (Laval) bus departures in real time, with route service messages. Unofficial.",
-    "fr": "Prochains passages des bus STL (Laval) en temps réel et messages de service. Non officielle."
+    "en": "Next Laval bus departures in real time, with route service messages. Unofficial.",
+    "fr": "Prochains passages des bus de Laval en temps réel et messages de service. Non officielle."
   },
   "version": "0.1.0",
   "docker_image": "ghcr.io/lm1lc3n7/gladys-laval-transit:0.1.0",
@@ -23,8 +23,8 @@
         "fr": "Démarrer en 2 minutes"
       },
       "description": {
-        "en": "1. Check that your house has an address in Gladys (Settings → Houses). 2. Save this page. 3. Open the “Discover” tab of this integration and press “Add” on the stops near your home. That's it: you get the next departures right away, from the STL real-time feed (Umo), without any key, with the service messages of the routes. All data copyright Societe de transport de Laval.",
-        "fr": "1. Vérifiez que votre maison a une adresse dans Gladys (Paramètres → Maisons). 2. Enregistrez cette page. 3. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter » sur les arrêts près de chez vous. C’est tout : vous avez tout de suite les prochains passages, d’après le flux temps réel de la STL (Umo), sans aucune clé, avec les messages de service des lignes. All data copyright Societe de transport de Laval."
+        "en": "1. Check that your house has an address in Gladys (Settings → Houses). 2. Save this page. 3. Open the “Discover” tab of this integration and press “Add” on the stops near your home. That's it: you get the next departures right away, from the real-time feed of the Société de transport de Laval (Umo), without any key, with the service messages of the routes. All data copyright Societe de transport de Laval.",
+        "fr": "1. Vérifiez que votre maison a une adresse dans Gladys (Paramètres → Maisons). 2. Enregistrez cette page. 3. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter » sur les arrêts près de chez vous. C’est tout : vous avez tout de suite les prochains passages, d’après le flux temps réel de la Société de transport de Laval (Umo), sans aucune clé, avec les messages de service des lignes. All data copyright Societe de transport de Laval."
       },
       "links": [
         {
@@ -37,8 +37,8 @@
         {
           "url": "https://stlaval.ca/a-propos/diffusion/donnees-ouvertes",
           "label": {
-            "en": "STL open data and its terms of use",
-            "fr": "Données ouvertes de la STL et leurs conditions d’utilisation"
+            "en": "Société de transport de Laval open data and its terms of use",
+            "fr": "Données ouvertes de la Société de transport de Laval et leurs conditions d’utilisation"
           }
         },
         {
@@ -111,8 +111,8 @@
         "fr": "Avancé"
       },
       "description": {
-        "en": "The defaults suit almost everyone. The STL feed is read stop by stop, one request every 10 seconds at most for the whole integration (its terms): with more than three stops, each stop is refreshed less often than asked.",
-        "fr": "Les valeurs par défaut conviennent à presque tout le monde. Le flux de la STL se lit arrêt par arrêt, une requête toutes les 10 secondes au plus pour toute l’intégration (ses conditions) : au-delà de trois arrêts, chaque arrêt est rafraîchi moins souvent que demandé."
+        "en": "The defaults suit almost everyone. The Laval feed is read stop by stop, one request every 10 seconds at most for the whole integration (its terms): with more than two stops, each stop is refreshed less often than asked.",
+        "fr": "Les valeurs par défaut conviennent à presque tout le monde. Le flux de Laval se lit arrêt par arrêt, une requête toutes les 10 secondes au plus pour toute l’intégration (ses conditions) : au-delà de deux arrêts, chaque arrêt est rafraîchi moins souvent que demandé."
       }
     },
     {
@@ -403,8 +403,8 @@
     {
       "key": "departures",
       "label": {
-        "en": "STL departures",
-        "fr": "Passages STL"
+        "en": "Laval departures",
+        "fr": "Passages Laval"
       },
       "description": {
         "en": "The next departures of a watched stop.",

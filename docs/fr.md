@@ -1,6 +1,6 @@
-# Laval Transit (STL)
+# Laval Transit
 
-Les **prochains passages des bus de la STL** en temps réel près de chez vous,
+Les **prochains passages des bus de Laval** en temps réel près de chez vous,
 avec les **messages de service** de leurs lignes (détours, arrêts non
 desservis), dans Gladys.
 
@@ -28,7 +28,7 @@ aucune clé**.
    **Enregistrer**, sans rien remplir.
 3. Ouvrez l’onglet **Découverte** de l’intégration. Les 3 arrêts les plus
    proches de chez vous y sont proposés, avec leur nom et la direction de
-   leurs lignes, ex. « STL – Terminus Cartier Quai: 10 (70 → Métro
+   leurs lignes, ex. « Laval – Terminus Cartier Quai: 10 (70 → Métro
    Montmorency) ». Cliquez sur **Ajouter** sur ceux que vous voulez.
 
 C’est tout. Vous avez maintenant les **prochains passages** à chaque arrêt et
@@ -37,14 +37,14 @@ les messages de service de leurs lignes.
 Le message en haut de la page de configuration vous dit quoi faire ensuite.
 Par exemple : « Prêt : 3 arrêts à ajouter. Ouvrez l’onglet Découverte… ».
 
-Les noms des appareils commencent par **STL –** : faciles à retrouver dans la
+Les noms des appareils commencent par **Laval –** : faciles à retrouver dans la
 liste des appareils de Gladys. Vous pouvez les renommer librement dans
 Gladys.
 
 ### Afficher les passages sur le tableau de bord
 
 1. Ouvrez le tableau de bord, puis cliquez sur **Modifier**.
-2. Ajoutez un widget et choisissez **Passages STL**.
+2. Ajoutez un widget et choisissez **Passages Laval**.
 3. Choisissez l’arrêt, puis enregistrez.
 
 Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
@@ -56,12 +56,13 @@ Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
   publiées par le flux XML public d’Umo (anciennement NextBus, `a=stl`),
   ouvert, sans clé. La STL renvoie elle-même les développeurs vers ce flux.
   Il se lit **arrêt par arrêt**, et ses conditions permettent **une requête
-  toutes les 10 secondes au plus** : l’intégration garde au moins 10,5
-  secondes entre deux requêtes, pour tous vos arrêts ensemble, et attend
-  10,5 secondes après son démarrage avant la première. Chaque arrêt est lu
-  toutes les 30 secondes par défaut ; au-delà de trois arrêts, chaque arrêt
-  est lu aussi souvent que cet espacement le permet (4 arrêts : toutes les
-  42 secondes, 6 arrêts : toutes les 63 secondes), jamais plus vite.
+  toutes les 10 secondes au plus** : l’intégration garde au moins 11
+  secondes entre les départs de deux requêtes, pour tous vos arrêts
+  ensemble (1 seconde de marge pour le réseau), et attend 11 secondes après
+  son démarrage avant la première. Chaque arrêt est lu toutes les 30
+  secondes par défaut ; au-delà de deux arrêts, chaque arrêt est lu aussi
+  souvent que cet espacement le permet (3 arrêts : toutes les 33 secondes,
+  6 arrêts : toutes les 66 secondes), jamais plus vite.
 - **Directions et descriptions des arrêts** : Transitous, un service
   communautaire gratuit, interrogé environ une fois par jour et par arrêt (un
   redémarrage de l’intégration redemande).
@@ -78,13 +79,17 @@ minutes), ils affichent 999 et une ligne vide, « Pas de données pour
 l’instant » dans le résumé et « Messages de service inconnus pour
 l’instant », et la ligne d’état de l’intégration dit quand aura lieu le
 prochain essai, jusqu’à la prochaine bonne lecture. Les widgets et les
-actions de scène le disent aussi.
+actions de scène le disent aussi. Une réponse qui n’est pas une liste de
+passages (une erreur sous n’importe quelle forme, une réponse vide, une page
+web) n’est jamais affichée comme « aucun passage » : elle compte comme une
+lecture ratée.
 
 La STL et Umo peuvent modifier ou retirer le flux à tout moment. Un flux
-retiré (une erreur pour la STL, une page introuvable) compte comme une
-lecture ratée : après 3, 999 et « Pas de données » comme ci-dessus, pas les
-dernières valeurs, et la ligne d’état dit que le flux a peut-être été
-retiré.
+retiré (une erreur pour le réseau, une page introuvable : HTTP 404 ou 410)
+compte comme une lecture ratée : après 3, 999 et « Pas de données » comme
+ci-dessus, pas les dernières valeurs, et la ligne d’état dit que le flux a
+peut-être été retiré. L’intégration continue de le lire au rythme permis et
+reprend d’elle-même s’il revient.
 
 ## Surveiller d’autres arrêts (travail, école…)
 
@@ -150,16 +155,16 @@ lignes.
 
 ## En cas de problème
 
-| Message ou symptôme                                           | Que faire                                                                                                 |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| « indiquez l’adresse de votre maison »                        | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration.      |
-| « Gladys n’a pas partagé la position de votre maison »        | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.               |
-| Rien dans l’onglet Découverte                                 | Lisez le message de la page de configuration : il dit ce qui manque.                                      |
-| « L’arrêt … n’est pas dans la liste des arrêts STL »          | Vérifiez le numéro sur le panneau. Un tout nouvel arrêt arrive avec la version suivante de l’intégration. |
-| « Le flux temps réel STL n’a pas de prévisions pour l’arrêt » | Vérifiez le numéro ; si tous les arrêts le disent, le flux a peut-être été retiré par la STL ou Umo.      |
-| « STL a mal répondu ces derniers temps : prochain essai… »    | Rien à faire : l’intégration réessaie d’elle-même à ce moment ; les appareils affichent 999.              |
-| Un arrêt reste à 999                                          | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.      |
-| Les passages se rafraîchissent moins vite que demandé         | Normal au-delà de trois arrêts : une requête toutes les 10,5 secondes au plus (les conditions du flux).   |
+| Message ou symptôme                                             | Que faire                                                                                                 |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| « indiquez l’adresse de votre maison »                          | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration.      |
+| « Gladys n’a pas partagé la position de votre maison »          | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.               |
+| Rien dans l’onglet Découverte                                   | Lisez le message de la page de configuration : il dit ce qui manque.                                      |
+| « L’arrêt … n’est pas dans la liste des arrêts Laval »          | Vérifiez le numéro sur le panneau. Un tout nouvel arrêt arrive avec la version suivante de l’intégration. |
+| « Le flux temps réel Laval n’a pas de prévisions pour l’arrêt » | Vérifiez le numéro ; si tous les arrêts le disent, le flux a peut-être été retiré par la STL ou Umo.      |
+| « Laval a mal répondu ces derniers temps : prochain essai… »    | Rien à faire : l’intégration réessaie d’elle-même à ce moment ; les appareils affichent 999.              |
+| Un arrêt reste à 999                                            | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.      |
+| Les passages se rafraîchissent moins vite que demandé           | Normal au-delà de deux arrêts : une requête toutes les 11 secondes au plus (les conditions demandent 10). |
 
 ## Vie privée, données et licences
 

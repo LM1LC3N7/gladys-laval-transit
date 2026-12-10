@@ -109,7 +109,7 @@ test('the departure trigger carries the stop device and the threshold as a strin
       key: SCENE_TRIGGERS.DEPARTURE_APPROACHING,
       data: {
         stop: 'transit-stop:47012',
-        stop_name: 'STL – Terminus Cartier Quai: 10',
+        stop_name: 'Laval – Terminus Cartier Quai: 10',
         route: '70',
         threshold: '5',
         minutes: 4,

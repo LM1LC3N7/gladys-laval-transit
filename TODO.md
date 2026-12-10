@@ -22,23 +22,26 @@
   licence to its customers, revocable at any time, no support, **polling at
   most once every 10 s** (access restricted otherwise), notices kept, no
   right in the Umo marks; 2 MB / 20 s per IP.
-- **Spacing**: one request every **10.5 s** at most for the whole
-  integration (`NETWORK.realtime.stopFeed.minIntervalMs`, a 0.5 s margin),
+- **Spacing**: one request every **11 s** at most for the whole
+  integration (`NETWORK.realtime.stopFeed.minIntervalMs`, a 1 s margin
+  between starts: review r1 m4, the network latency may bring two requests
+  closer on Umo's side; 10.5 s measured 10.49 s at arrival on loopback),
   on the monotonic clock, measured again from the start of the last request
   sent (a late timer never shortens the gap). The first request of a run
-  waits 10.5 s: a restart (container restart, crash) never follows the last
+  waits 11 s: a restart (container restart, crash) never follows the last
   request of the previous run too closely, without a write to /data before
-  each request. With N stops, each is read every max(interval, N × 10.5 s);
+  each request. With N stops, each is read every max(interval, N × 11 s);
   the queue holds one entry per stop at most (one read in flight per stop,
   shared by the poll, the widget and the scene action). The widget keeps its
   own deadline ("loading" card) when its stop waits for a slot.
 - **Default interval 30 s** (the brief), minimum 30 s.
 - **Umo `<Error>`**: `shouldRetry="true"` (server not ready, "later") pauses
-  the source like a 429 (1 min doubling, the PDF asks 10 s at least);
+  the source like a 429 (1 min doubling over the "later" answers in a row, `recordSourceFailure`: review r1 m1);
   `false` (bad stop, agency withdrawn) is an error the user reads ("the feed
   may have been withdrawn"), without a pause, so the device goes to outage
   after 3 reads (999, "No data", messages unknown) and comes back by itself
-  when the feed does. A 404/410 behaves the same. Never the old values.
+  when the feed does. A 404/410 behaves the same, its own message ("not
+  found … may have been withdrawn", review r1 m2). Never the old values.
 - **Service messages**: on the stop device (feature key `messages`, forever,
   `keep_history: true`), one line "70, 58 : text · 12 : text", 300
   characters per message, 10 messages, 500 characters in all; control
@@ -72,7 +75,21 @@
   notices, the manifest intro, and the "Connected" status line
   (`NETWORK.attribution`); locked by `test/stops.test.js`.
 - **Name** "Laval Transit" in the store (13 characters); device prefix
-  "STL – ".
+  "Laval – ", widget "Laval departures" / "Passages Laval", and every text
+  names the network "Laval" (`NETWORK.operator`) — review r1, I1: the STL
+  reserves its marks (the acronym included) to its prior written consent,
+  so "STL" names nothing the user reads; `test/manifest.test.js` forbids
+  `\bSTL\b` in the manifest and in the code outside comments. Kept: the
+  repository name, the trademark notice, "All data copyright Societe de
+  transport de Laval", and "STL" where the docs name the data source.
+- **Umo answers that are not a board** (review r1, I2): any `<error`
+  (any case, self-closed, unclosed, `'` or `"`) is an error; a body
+  without any `<predictions>` or an HTML page is unreadable (pause, like a
+  cut body); predictions only for stop ids outside the table are an error
+  asking for an update. Never "no departure".
+- **Parsing cost** (review r1, m7): pathological answers (thousands of
+  unclosed `<prediction`) cost up to ~0.8 s of event loop, bounded by the
+  256 KB body cap; the source is Umo. Not changed.
 - **Language**: French by default (`NETWORK.defaultLanguage`), Laval being
   French-speaking; the STL messages are in French whatever the setting.
 - **Tests**: no real response is committed; the Umo answers are written by

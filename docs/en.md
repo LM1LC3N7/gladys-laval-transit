@@ -1,6 +1,6 @@
-# Laval Transit (STL)
+# Laval Transit
 
-The **next STL bus departures** in real time near your home, with the
+The **next Laval bus departures** in real time near your home, with the
 **service messages** of their routes (detours, stops not served), in Gladys.
 
 All data copyright Societe de transport de Laval.
@@ -25,7 +25,7 @@ create, no key**.
    **Save**, without filling anything in.
 3. Open the **Discover** tab of the integration. The 3 stops closest to your
    home are offered there, with their name and the direction of their routes,
-   e.g. "STL – Terminus Cartier Quai: 10 (70 → Métro Montmorency)". Press
+   e.g. "Laval – Terminus Cartier Quai: 10 (70 → Métro Montmorency)". Press
    **Add** on each one you want.
 
 That's it. You now get the **next departures** at each stop and the service
@@ -34,13 +34,13 @@ messages of their routes.
 The message at the top of the configuration page tells you what to do next.
 For example: "Ready: 3 stops to add. Open the Discover tab…".
 
-Device names start with **STL –**, so they are easy to find in the device
+Device names start with **Laval –**, so they are easy to find in the device
 list of Gladys. You can rename them freely in Gladys.
 
 ### Showing the departures on the dashboard
 
 1. Open the dashboard, then press **Edit**.
-2. Add a widget and choose **STL departures**.
+2. Add a widget and choose **Laval departures**.
 3. Choose the stop, then save.
 
 Departures tracked in real time are green. Scheduled times carry a **~** and
@@ -52,11 +52,12 @@ are grey: "~12 min" means "scheduled in 12 minutes".
   through the Umo public XML feed (formerly NextBus, `a=stl`), open, no key.
   The STL itself sends developers to this feed. It is read **stop by stop**,
   and its terms allow **one request every 10 seconds at most**: the
-  integration keeps at least 10.5 seconds between two requests, for all your
-  stops together, and waits 10.5 seconds after it starts before the first
-  one. Each stop is read every 30 seconds by default; with more than three
-  stops, each stop is read as often as this spacing allows (4 stops: every
-  42 seconds, 6 stops: every 63 seconds), never faster.
+  integration keeps at least 11 seconds between the starts of two requests,
+  for all your stops together (1 second of margin for the network), and
+  waits 11 seconds after it starts before the first one. Each stop is read
+  every 30 seconds by default; with more than two stops, each stop is read
+  as often as this spacing allows (3 stops: every 33 seconds, 6 stops: every
+  66 seconds), never faster.
 - **Directions and stop descriptions**: Transitous, a free community
   service, asked about once a day per stop (a restart of the integration
   asks again).
@@ -70,12 +71,16 @@ restart of the integration. One failed read changes nothing on the devices;
 after 3 failed reads in a row (or 5 minutes), they show 999 and an empty
 route, "No data right now" in the summary and "Service messages unknown
 right now", and the status line of the integration says when the next try
-is, until the next good read. The widgets and the scene actions say it too.
+is, until the next good read. An answer that is not a list of departures
+(an error in any form, an empty answer, a web page) is never shown as "no
+departure": it counts as a failed read. The widgets and the scene actions say it too.
 
 The STL and Umo may change or withdraw the feed at any time. A feed
-withdrawn (an error for the STL, a page not found) counts as a failed read:
-after 3 of them, 999 and "No data" as above, not the last values, and the
-status line says the feed may have been withdrawn.
+withdrawn (an error for the network, a page not found: HTTP 404 or 410)
+counts as a failed read: after 3 of them, 999 and "No data" as above, not
+the last values, and the status line says the feed may have been withdrawn.
+The integration keeps reading it at the allowed pace and recovers by itself
+if it comes back.
 
 ## Watching other stops (work, school…)
 
@@ -143,11 +148,11 @@ The STL has no metro line of its own: there is no line status device.
 | "set the address of your house"                          | _Settings → Houses_: place the house on the map, then save the configuration of the integration again. |
 | "Gladys did not share the location of your house"        | Reinstall the integration and accept the location access, or type stop numbers.                        |
 | Nothing in the Discover tab                              | Read the message of the configuration page: it says what is missing.                                   |
-| "Stop … is not in the STL stop list"                     | Check the number on the sign. A brand new stop comes with the next version of the integration.         |
-| "The STL real-time feed has no predictions for stop …"   | Check the number; if every stop says so, the feed may have been withdrawn by the STL or Umo.           |
-| "STL did not answer well lately: next try in …"          | Nothing to do: the integration tries again by itself at that time; the devices show 999.               |
+| "Stop … is not in the Laval stop list"                   | Check the number on the sign. A brand new stop comes with the next version of the integration.         |
+| "The Laval real-time feed has no predictions for stop …" | Check the number; if every stop says so, the feed may have been withdrawn by the STL or Umo.           |
+| "Laval did not answer well lately: next try in …"        | Nothing to do: the integration tries again by itself at that time; the devices show 999.               |
 | A stop stays at 999                                      | No departure coming (at night), or a route filter matching no route of the stop.                       |
-| The departures refresh more slowly than the set interval | Expected beyond three stops: one request every 10.5 seconds at most (the feed's terms).                |
+| The departures refresh more slowly than the set interval | Expected beyond two stops: one request every 11 seconds at most (the feed's terms ask for 10).         |
 
 ## Privacy, data and licences
 

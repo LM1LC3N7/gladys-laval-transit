@@ -1,10 +1,10 @@
-# Laval Transit (STL) for Gladys
+# Laval Transit for Gladys
 
 External integration for [Gladys Assistant](https://gladysassistant.com) that
 brings the STL, the Société de transport de Laval (Québec), into your smart
 home:
 
-- **next STL bus departures in real time** for every stop;
+- **next Laval bus departures in real time** for every stop;
 - **service messages** of the routes of each stop (detours, stops not
   served), as the STL attaches them to its predictions.
 
@@ -12,7 +12,7 @@ All data copyright Societe de transport de Laval.
 
 **Nothing to configure, no key, no account:** the integration reads the
 location of the house from Gladys and offers the closest stops in the
-Discover tab, named the way people know them ("STL – Terminus Cartier Quai:
+Discover tab, named the way people know them ("Laval – Terminus Cartier Quai:
 10 (70 → Métro Montmorency)").
 
 **Unofficial**: not affiliated with, nor endorsed by, the STL or Umo. STL and
@@ -46,13 +46,17 @@ Requires Gladys **5.3.0** or later.
 - **Departures and service messages**: the Umo public XML feed of the STL
   (`retro.umoiq.com/service/publicXMLFeed?command=predictions&a=stl&stopId=…`,
   open, no key), which the STL open data page points developers to. Read
-  stop by stop, every 30 s by default; **one request every 10.5 s at most for
-  the whole integration** (the Umo terms ask for 10 s), the first one 10.5 s
-  after the start, so a restart never follows the last request too closely.
+  stop by stop, every 30 s by default; **one request every 11 s at most for
+  the whole integration**, counted between starts (the Umo terms ask for
+  10 s: 1 s of margin for the network latency), the first one 11 s after
+  the start, so a restart never follows the last request too closely.
   A request waiting for its slot is dropped at shutdown. An `<Error>` of the
-  feed is never read as an empty board: "try later" (`shouldRetry`) pauses
-  the feed like a 429, any other error (stop unknown, agency withdrawn)
-  shows as an outage. The STL GTFS-Realtime feeds (on request by e-mail) are
+  feed, in any form (any case, self-closed, unclosed), a body without any
+  `<predictions>` or an HTML page is never read as an empty board: "try
+  later" (`shouldRetry`) and an unreadable answer pause the feed like a 429
+  (1, 2, 4… min in a row), any other error (stop unknown, agency withdrawn,
+  HTTP 404/410) shows as an outage, and predictions under other stop ids
+  than the table's ask for an update of the integration. The STL GTFS-Realtime feeds (on request by e-mail) are
   not used.
 - **Directions and stop descriptions**: [Transitous](https://transitous.org/sources/).
 - **Politeness**: a User-Agent naming the integration, bodies bounded

@@ -161,7 +161,7 @@ test('the shutdown handler hands back the pauses save', async () => {
 test('the shutdown drops a read waiting for its slot of the STL feed: nothing sent', async () => {
   const gladys = wiredGladys();
   const calls = feeds();
-  // The real spacing: the first request of a run waits 10.5 s.
+  // The real spacing: the first request of a run waits 11 s.
   setSpacingScale(1);
   createApp({ gladys, logger: silent, pauses: pauses(), timers: manualTimers() });
   const read = refreshCreatedDevices(gladys, normalizeConfig(RAW_CONFIG));

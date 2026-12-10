@@ -24,6 +24,7 @@ import {
   readBody,
   readBodyJson,
   readBodyText,
+  recordSourceAnswer,
   recordSourceFailure,
   request,
   setSourceSpacing,
@@ -102,6 +103,15 @@ export function realtimeErrorFor(status, body, feed) {
       userMessage: {
         en: `The quota of your ${KEY.en} is used up. Raise the refresh intervals.`,
         fr: `Le quota de votre ${KEY.fr} est épuisé. Augmentez les intervalles de rafraîchissement.`,
+      },
+    });
+  }
+  if (status === 404 || status === 410) {
+    return new RealtimeApiError(`${message} (not found)`, {
+      status,
+      userMessage: {
+        en: `The ${NETWORK.operator} real-time feed answers "not found" (HTTP ${status}): it may have been withdrawn. The integration keeps trying at the allowed pace.`,
+        fr: `Le flux temps réel ${NETWORK.operator} répond « introuvable » (HTTP ${status}) : il a peut-être été retiré. L’intégration réessaie au rythme permis.`,
       },
     });
   }
@@ -460,6 +470,17 @@ const FEED_REFUSED_MESSAGE = (code) => ({
 });
 
 /**
+ * What the user reads when the feed answers for other stop ids than the
+ * table's (a new GTFS period renamed them): the integration needs its table
+ * regenerated.
+ * @param {string} code
+ */
+const FEED_OTHER_STOP_MESSAGE = (code) => ({
+  en: `The ${NETWORK.operator} real-time feed answers stop ${code} under ids the integration does not know: update the integration.`,
+  fr: `Le flux temps réel ${NETWORK.operator} répond pour l’arrêt ${code} sous des identifiants que l’intégration ne connaît pas : mettez l’intégration à jour.`,
+});
+
+/**
  * Read and parse the predictions of one stop, in the next slot of the
  * source.
  * @param {ReturnType<import('../config.js').normalizeConfig>} config
@@ -471,18 +492,22 @@ async function readStopFeed(config, stop) {
   if (stopFeed.minIntervalMs) setSourceSpacing(url, stopFeed.minIntervalMs);
   const text = await readText(config, url, 'Predictions', stopFeed.maxBytes);
   try {
-    return stopFeed.parse(text, stop.id);
+    const feed = stopFeed.parse(text, stopByCode(stop.id)?.ids ?? []);
+    recordSourceAnswer(url);
+    return feed;
   } catch (err) {
     if (!(err instanceof UmoFeedError)) throw err;
     if (err.retry) {
-      // "Later" in a 200: the source is left alone like after a 429.
+      // "Later" in a 200, or an unreadable answer: the source is left alone
+      // like after a 429, longer at each one in a row.
       recordSourceFailure(url);
       throw new RealtimeApiError(`${NETWORK.operator} Predictions feed: ${err.message}`, {
         userMessage: FEED_BUSY_MESSAGE,
       });
     }
+    recordSourceAnswer(url);
     throw new RealtimeApiError(`${NETWORK.operator} Predictions feed: ${err.message}`, {
-      userMessage: FEED_REFUSED_MESSAGE(stop.id),
+      userMessage: err.otherStop ? FEED_OTHER_STOP_MESSAGE(stop.id) : FEED_REFUSED_MESSAGE(stop.id),
     });
   }
 }
