@@ -109,3 +109,7 @@
 - Regenerate `gtfs/` when the STL publishes its next period (the archive of
   2026-12-09 ends on 2027-03-19).
 - Port `setSourceSpacing` to gladys-ttc (same Umo feed, no spacing there).
+
+## Next patch
+
+Next patch (review r2 minors): test the counter reset after <Error shouldRetry="false">; keep shouldRetry when an <Error> attribute contains '>'; bound open-tag floods earlier.
