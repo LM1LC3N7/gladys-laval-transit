@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
 ### Fixed
 
 - Line status widget: the title showed "[object Object]".
@@ -31,5 +33,6 @@ the notes of the version's GitHub Release.
 - "All data copyright Societe de transport de Laval" in the status line, the
   manifest and the documentation.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-laval-transit/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-laval-transit/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/LM1LC3N7/gladys-laval-transit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LM1LC3N7/gladys-laval-transit/releases/tag/v0.1.1

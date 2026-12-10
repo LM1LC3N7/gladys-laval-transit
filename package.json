@@ -1,6 +1,6 @@
 {
   "name": "gladys-laval-transit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Gladys Assistant external integration for the STL (Société de transport de Laval, Québec): next bus departures in real time and service messages. Unofficial.",
   "type": "module",
