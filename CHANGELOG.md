@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
 ### Added
 
 - First version, derived from gladys-mississauga-transit (the code base shared
@@ -24,3 +26,6 @@ the notes of the version's GitHub Release.
   the next departures" scene action.
 - "All data copyright Societe de transport de Laval" in the status line, the
   manifest and the documentation.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-laval-transit/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-laval-transit/releases/tag/v0.1.1
