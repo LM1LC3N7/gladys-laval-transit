@@ -196,5 +196,11 @@
     "file": "src/api/http.js",
     "from": "  if (leftAfter > 0) throw new SourcePausedError",
     "to": "  if (false) throw new SourcePausedError"
+  },
+  {
+    "name": "the localized title is read as a plain text",
+    "file": "src/widgets/index.js",
+    "from": "name !== null && typeof name === 'object'",
+    "to": "false"
   }
 ]
