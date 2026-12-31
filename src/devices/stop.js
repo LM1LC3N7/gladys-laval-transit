@@ -73,6 +73,7 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Next departure route' : `Departure ${rank} route`),
     summary: 'Next departures',
     none: 'No upcoming departure',
+    incomplete: 'incomplete list',
     messages: 'Service messages',
     noMessage: 'No service message',
     unknownMessages: 'Service messages unknown right now',
@@ -83,6 +84,7 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Ligne du prochain passage' : `Ligne du passage ${rank}`),
     summary: 'Prochains passages',
     none: 'Aucun passage à venir',
+    incomplete: 'liste incomplète',
     messages: 'Messages de service',
     noMessage: 'Aucun message de service',
     unknownMessages: 'Messages de service inconnus pour l’instant',
@@ -95,17 +97,19 @@ const LABELS = {
  * real-time tracking) carries a "~".
  * @param {{ route: string, minutes: number, realtime?: boolean }[]} departures
  * @param {string} language
+ * @param {unknown} [incomplete] truthy when the list may miss departures
  */
-export function formatSummary(departures, language = 'fr') {
+export function formatSummary(departures, language = 'fr', incomplete = null) {
   if (departures.length === 0) {
     return LABELS[language].none;
   }
-  return departures
+  const board = departures
     .map(
       (departure) =>
         `${departure.route} ${departure.realtime === false ? '~' : ''}${departure.minutes} min`,
     )
     .join(' · ');
+  return incomplete ? `${board} (${LABELS[language].incomplete})` : board;
 }
 
 /**
@@ -297,6 +301,7 @@ export function createStopBlueprint(stop) {
      * The upcoming departures of the stop, soonest first, route filter
      * applied. Shared by the poll, the dashboard widget and the scene action,
      * so the three always agree on what "the next bus" is.
+     * @returns {Promise<{ departures: object[], incomplete: { en: string, fr: string } | null }>}
      */
     read(config) {
       if (!stopByCode(stop.id)) {
@@ -308,7 +313,10 @@ export function createStopBlueprint(stop) {
       }
       switch (stopSource(config, stop)) {
         case 'realtime':
-          return fetchDepartures(config, stop);
+          return fetchDepartures(config, stop).then((departures) => ({
+            departures,
+            incomplete: null,
+          }));
         case 'schedule':
           return scheduledDepartures(stop);
         default:
@@ -355,14 +363,19 @@ export function createStopBlueprint(stop) {
 
     async onPoll(gladys, config) {
       const ids = gladys.externalIds(DEVICE_TYPE, platformId);
-      const departures = await this.read(config);
+      const board = await this.read(config);
+      const { departures, incomplete } = board;
 
       logger.info(`Stop ${platformId}: ${departures.length} departure(s) upcoming`);
 
       const states = [
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),
-          text: formatSummary(departures.slice(0, config.max_departures), config.language),
+          text: formatSummary(
+            departures.slice(0, config.max_departures),
+            config.language,
+            incomplete,
+          ),
         },
       ];
 
@@ -399,7 +412,7 @@ export function createStopBlueprint(stop) {
       }
       // The whole board, not the published slice: the scene triggers watch
       // every route of the stop (see src/scenes/triggers.js).
-      return departures;
+      return board;
     },
   };
 }

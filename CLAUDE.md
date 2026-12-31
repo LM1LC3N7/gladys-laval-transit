@@ -115,6 +115,8 @@ cards.
   (`NETWORK.gtfs.stableId`: "CP47012", "46417"; routes "12E" → "12"), which
   is what Umo speaks, and `query` with it (Transitous ids,
   `ca-qc-STL_OCTO26CP47012`): a description asks Transitous once per period.
+  An id that answers 404 is left alone for 6 hours; the list may be incomplete only
+  when the latest period of a pole is the one missing (`NETWORK.gtfs.servicePeriod`).
   2,792 stop codes (five digits, never padded), 161 route keys.
 - **Real time**: `retro.umoiq.com/service/publicXMLFeed?command=predictions&a=stl&stopId=<code>`
   (2026-12-10: 200, `text/xml`, 1.7 KB for Terminus Cartier Quai: 10).

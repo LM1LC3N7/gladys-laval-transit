@@ -32,6 +32,19 @@ export function stableId(id) {
   return String(id ?? '').replace(/^[A-Z]{4}\d{2}(?=\w)/, '');
 }
 
+/** The months as the ids write them: the first four letters. */
+const MONTHS = 'JANV FEVR MARS AVRI MAI JUIN JUIL AOUT SEPT OCTO NOVE DECE'.split(' ');
+
+/**
+ * The service period of a GTFS id as a number that grows with time: "JANV27…"
+ * comes after "OCTO26…".
+ * @param {string} id
+ */
+export function servicePeriod(id) {
+  const [, month, year] = /^([A-Z]{4})(\d{2})(?=\w)/.exec(id) ?? [];
+  return month ? Number(year) * 12 + MONTHS.indexOf(month) : 0;
+}
+
 // --- The Umo XML ---------------------------------------------------------------
 
 /** The biggest answer read for one stop: a terminus with 20 routes is ~10 KB. */
@@ -273,6 +286,7 @@ export const NETWORK = {
     routeLabel: () => null,
     // The ids the real-time feed speaks: without the service period.
     stableId,
+    servicePeriod,
   },
 
   /** The STL headsigns come from the Umo route titles, already tidied. */
