@@ -120,3 +120,5 @@
 ## Next patch
 
 Next patch (review r2 minors): test the counter reset after <Error shouldRetry="false">; keep shouldRetry when an <Error> attribute contains '>'; bound open-tag floods earlier.
+
+Next patch: a description read on an incomplete list is kept one day without saying so (describeStop); redo the stop table at each period
