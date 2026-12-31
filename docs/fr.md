@@ -70,23 +70,22 @@ Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
   de la STL.
 
 Quand le flux répond par une erreur, est surchargé (HTTP 429, 5xx, ou le flux
-lui-même qui demande de réessayer plus tard) ou ne répond pas, l’intégration
-le laisse tranquille une minute, puis 2, 4… jusqu’à 6 heures, ou plus
-longtemps si le serveur le demande (`Retry-After`, plafonné à 6 heures).
-Cette pause survit à un redémarrage de l’intégration. Une lecture ratée ne
-change rien sur les appareils ; après 3 lectures ratées d’affilée (ou 5
-minutes), ils affichent 999 et une ligne vide, « Pas de données pour
-l’instant » dans le résumé et « Messages de service inconnus pour
-l’instant », et la ligne d’état de l’intégration dit quand aura lieu le
-prochain essai, jusqu’à la prochaine bonne lecture. Les widgets et les
-actions de scène le disent aussi. Une réponse qui n’est pas une liste de
-passages (une erreur sous n’importe quelle forme, une réponse vide, une page
-web) n’est jamais affichée comme « aucun passage » : elle compte comme une
-lecture ratée.
+lui-même qui demande de réessayer plus tard) ou ne répond pas, l’intégration le
+laisse tranquille une minute, puis 2, 4… jusqu’à 6 heures, ou plus longtemps si
+le serveur le demande (`Retry-After`, plafonné à 6 heures). Cette pause survit à
+un redémarrage de l’intégration. Une lecture ratée ne change rien sur les
+appareils ; après environ 3 minutes d’échecs (au moins 3 lectures ratées
+d’affilée), ils affichent 999 et une ligne vide, « Pas de données pour
+l’instant » dans le résumé et « Messages de service inconnus pour l’instant »,
+et la ligne d’état de l’intégration dit quand aura lieu le prochain essai,
+jusqu’à la prochaine bonne lecture. Les widgets et les actions de scène le
+disent aussi. Une réponse qui n’est pas une liste de passages (une erreur sous
+n’importe quelle forme, une réponse vide, une page web) n’est jamais affichée
+comme « aucun passage » : elle compte comme une lecture ratée.
 
-La STL et Umo peuvent modifier ou retirer le flux à tout moment. Un flux
-retiré (une erreur pour le réseau, une page introuvable : HTTP 404 ou 410)
-compte comme une lecture ratée : après 3, 999 et « Pas de données » comme
+La STL et Umo peuvent modifier ou retirer le flux à tout moment. Un flux retiré
+(une erreur pour le réseau, une page introuvable : HTTP 404 ou 410) compte comme
+une lecture ratée : après environ 3 minutes, 999 et « Pas de données » comme
 ci-dessus, pas les dernières valeurs, et la ligne d’état dit que le flux a
 peut-être été retiré. L’intégration continue de le lire au rythme permis et
 reprend d’elle-même s’il revient.

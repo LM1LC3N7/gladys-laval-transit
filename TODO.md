@@ -2,6 +2,11 @@
 
 ## Decisions
 
+- **Outage** (2026-12-31, from gladys-edmonton-transit): 3 failed reads in a row
+  and 170 s since the first; the approaches are forgotten after 5 min of
+  failures. The pauses of `src/api/http.js` (1, 2, 4… min after a 429 or a 5xx)
+  make a failure of 4 min last about 7 min here: some thresholds are still lost
+  then.
 - **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
   passage: one run, its calls less than 10 minutes apart when the code covers
   several stops. The memory is lost at a restart. An event Gladys refuses is not
@@ -46,7 +51,7 @@
   the source like a 429 (1 min doubling over the "later" answers in a row, `recordSourceFailure`: review r1 m1);
   `false` (bad stop, agency withdrawn) is an error the user reads ("the feed
   may have been withdrawn"), without a pause, so the device goes to outage
-  after 3 reads (999, "No data", messages unknown) and comes back by itself
+  after about 3 minutes (999, "No data", messages unknown) and comes back by itself
   when the feed does. A 404/410 behaves the same, its own message ("not
   found … may have been withdrawn", review r1 m2). Never the old values.
 - **Service messages**: on the stop device (feature key `messages`, forever,

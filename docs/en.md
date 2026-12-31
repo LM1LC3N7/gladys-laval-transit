@@ -63,24 +63,23 @@ are grey: "~12 min" means "scheduled in 12 minutes".
   asks again).
 - **Stop list**: shipped with the integration, from the STL static GTFS.
 
-When the feed answers with an error, is overloaded (HTTP 429, 5xx, or the
-feed itself asking to try later) or does not answer, the integration leaves
-it alone for a minute, then 2, 4… up to 6 hours, or longer if the server
-asks for it (`Retry-After`, capped at 6 hours). This pause survives a
-restart of the integration. One failed read changes nothing on the devices;
-after 3 failed reads in a row (or 5 minutes), they show 999 and an empty
-route, "No data right now" in the summary and "Service messages unknown
-right now", and the status line of the integration says when the next try
-is, until the next good read. An answer that is not a list of departures
-(an error in any form, an empty answer, a web page) is never shown as "no
-departure": it counts as a failed read. The widgets and the scene actions say it too.
+When the feed answers with an error, is overloaded (HTTP 429, 5xx, or the feed
+itself asking to try later) or does not answer, the integration leaves it alone
+for a minute, then 2, 4… up to 6 hours, or longer if the server asks for it
+(`Retry-After`, capped at 6 hours). This pause survives a restart of the
+integration. One failed read changes nothing on the devices; after about 3
+minutes of failures (3 failed reads in a row at least), they show 999 and an
+empty route, "No data right now" in the summary and "Service messages unknown
+right now", and the status line of the integration says when the next try is,
+until the next good read. An answer that is not a list of departures (an error
+in any form, an empty answer, a web page) is never shown as "no departure": it
+counts as a failed read. The widgets and the scene actions say it too.
 
-The STL and Umo may change or withdraw the feed at any time. A feed
-withdrawn (an error for the network, a page not found: HTTP 404 or 410)
-counts as a failed read: after 3 of them, 999 and "No data" as above, not
-the last values, and the status line says the feed may have been withdrawn.
-The integration keeps reading it at the allowed pace and recovers by itself
-if it comes back.
+The STL and Umo may change or withdraw the feed at any time. A feed withdrawn
+(an error for the network, a page not found: HTTP 404 or 410) counts as a failed
+read: after about 3 minutes, 999 and "No data" as above, not the last values,
+and the status line says the feed may have been withdrawn. The integration keeps
+reading it at the allowed pace and recovers by itself if it comes back.
 
 ## Watching other stops (work, school…)
 
