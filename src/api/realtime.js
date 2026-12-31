@@ -391,6 +391,7 @@ export async function getTripUpdates(
  * @param {{ id: string, routes: string[] }} stop
  * @param {number} nowSeconds POSIX time
  * @returns {{ route: string, headsign: string, tripId: string | undefined,
+ *   passage: string | undefined,
  *   directionId: number | undefined, time: number, minutes: number,
  *   delaySeconds: number | undefined, realtime: boolean }[]}
  */
@@ -435,6 +436,7 @@ export function departuresFromFeed(feed, stop, nowSeconds) {
         ? tidyHeadsign(stopTime.headsign, route)
         : seen?.headsign || onlyHeadsign(route),
       tripId: stopTime.tripId,
+      passage: stopTime.tripId,
       directionId: stopTime.directionId,
       time: event.time,
       minutes: Math.max(0, Math.floor((event.time - nowSeconds) / 60)),
