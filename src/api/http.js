@@ -155,7 +155,11 @@ function recordFailure(key, sentAt, asked, { atLeast = 1, turn } = {}) {
   // A second failure already on its way never shortens the pause asked before.
   const until = Math.max(last?.until ?? 0, clock.monotonic() + ms);
   pauses.set(key, { until, failures, order: ++events });
-  if (turn) turns.set(key, { url: turn, until, waiting: turns.get(key)?.waiting ?? new Set() });
+  if (turn) {
+    const { refused = new Map(), waiting = new Set() } = turns.get(key) ?? {};
+    refused.set(turn, (refused.get(turn) ?? 0) + 1);
+    turns.set(key, { refused, until, waiting });
+  }
   logger.warn(`${key}: failure #${failures}, paused for ${Math.round(ms / 1000)} s`);
   schedulePausesSave();
 }
@@ -178,9 +182,9 @@ function recordSuccess(key, sentAt) {
 
 /**
  * The sources read one stop per request (`takesTurns`), per source key: the
- * URL that failed last, the end of its pause, and the URLs refused during a
- * pause and not sent since.
- * @type {Map<string, { url: string, until: number, waiting: Set<string> }>}
+ * failures in a row of each URL, the end of the last pause, and the URLs held
+ * back by a pause and not sent since.
+ * @type {Map<string, { refused: Map<string, number>, until: number, waiting: Set<string> }>}
  */
 const turns = new Map();
 
@@ -188,17 +192,18 @@ const turns = new Map();
 const YIELD_WINDOW_MS = 2 * PAUSE_MIN_MS;
 
 /**
- * Whether a stop lets the others go first: it failed last, and others were
- * refused because of it. Asked first after each pause, one stop always in
- * error would make the pause grow to 6 hours for all of them, none ever being
+ * Whether a stop lets the others go first: one that failed less often in a row
+ * was held back by the pause. Asked first after each pause, the stops always in
+ * error would make it grow to 6 hours for all of them, the others never being
  * asked.
  * @param {string} key
  * @param {string} url
  */
 function mustYield(key, url) {
   const turn = turns.get(key);
-  if (turn?.url !== url || turn.waiting.size === 0) return false;
-  return clock.monotonic() - turn.until < YIELD_WINDOW_MS;
+  if (!turn || clock.monotonic() - turn.until >= YIELD_WINDOW_MS) return false;
+  const failures = turn.refused.get(url) ?? 0;
+  return [...turn.waiting].some((other) => (turn.refused.get(other) ?? 0) < failures);
 }
 
 /**
@@ -506,7 +511,7 @@ function refuseIfPaused(key, url, takesTurns) {
   const left = pausedFor(url);
   if (left > 0) {
     const turn = turns.get(key);
-    if (takesTurns && turn && turn.url !== url) turn.waiting.add(url);
+    if (takesTurns && turn) turn.waiting.add(url);
     throw new SourcePausedError(new URL(url).host, left);
   }
   if (takesTurns && mustYield(key, url)) {
@@ -593,6 +598,8 @@ export async function readBody(response, maxBytes = MAX_BODY_BYTES) {
     throw err;
   }
   if (key) bodyFailures.delete(key);
+  // Read to its end: this stop is not one in error.
+  if (turn && response.ok) turns.get(key)?.refused.delete(turn);
   const body = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {

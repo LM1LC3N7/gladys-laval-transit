@@ -627,6 +627,52 @@ test('a stop always in error lets the others go first: they are served, the paus
   }
 });
 
+test('two stops always in error do not hold the others back', async () => {
+  setSpacingScale(0);
+  const [second, third] = OTHERS;
+  const answer = (stop) => (stop === third ? goodAnswer(stop) : refused(500)());
+  const turns = [];
+  for (let round = 0; round < 9; round += 1) {
+    const { sent, served } = await readStops(answer);
+    turns.push(...sent);
+    if (sent.includes(third.id)) assert.deepEqual(served, [third.id]);
+    // An answer in between: the pause never grows past its second step.
+    assert.ok(pausedFor(STOP_URL) <= 2 * PAUSE_MIN_MS, `round ${round}`);
+    clock.advance(Math.max(PAUSE_MIN_MS, pausedFor(STOP_URL)));
+  }
+  // The healthy stop is read again and again, the two others still tried.
+  assert.ok(turns.filter((id) => id === third.id).length >= 3, turns.join());
+  assert.ok(turns.includes(BAD.id) && turns.includes(second.id));
+});
+
+test('stops all in error take turns, whatever their number of failures', async () => {
+  setSpacingScale(0);
+  const order = [];
+  for (let round = 0; round < 6; round += 1) {
+    order.push(...(await readStops(refused(503))).sent);
+    clock.advance(pausedFor(STOP_URL));
+  }
+  const ids = [BAD.id, ...OTHERS.map(({ id }) => id)];
+  assert.deepEqual(order, [...ids, ...ids]);
+});
+
+test('a stop that answers again is no longer one in error', async () => {
+  setSpacingScale(0);
+  const answers = { [BAD.id]: 1 };
+  const answer = (stop) => (answers[stop.id]-- > 0 ? refused(500)() : goodAnswer(stop));
+  await readStops(answer);
+  clock.advance(PAUSE_MIN_MS);
+  await readStops(answer);
+  clock.advance(PAUSE_MIN_MS);
+  assert.equal((await readStops(answer)).sent[0], BAD.id);
+  // Another stop fails: the first one, answering since, goes before it.
+  clock.advance(PAUSE_MIN_MS);
+  answers[OTHERS[0].id] = 1;
+  await readStops(answer);
+  clock.advance(PAUSE_MIN_MS);
+  assert.deepEqual((await readStops(answer)).sent, [BAD.id, OTHERS[1].id]);
+});
+
 test('every stop in error: the pause still grows', async () => {
   setSpacingScale(0);
   for (const minutes of [1, 2, 4, 8, 16]) {

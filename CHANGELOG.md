@@ -16,13 +16,18 @@ the notes of the version's GitHub Release.
   failure when they fail together: each one doubled the pause of the timetable
   source, up to 6 hours. A good answer already on its way does not lift a pause
   any more; it puts the count of failures back to one.
-- One stop always in error no longer holds back the others: after a pause,
-  it lets them be read first (two minutes at most).
+- Stops always in error no longer hold back the others: after a pause, the
+  stops that failed less often are read first (two minutes at most).
 - "Departure approaching" trigger: it fires once per departure and threshold. It could start a scene several
   times for one bus when the estimate went back and forth around the threshold (6, 5, 6, 5 minutes).
   An outage or a changed configuration does not announce the same bus again.
 - The same trigger: a bus missing from one refresh, just when it crosses the threshold, now fires at
   the next one.
+- The same trigger: a bus calling at two quays of a station that share one stop code, less than 10
+  minutes apart, is announced once. A loop back at the stop later is announced again.
+- The same trigger: when a trip calls twice at the stop, both passages are announced.
+- The same trigger: a bus missing from the board, then back on it just after its departure, is not
+  announced any more.
 
 ### Security
 

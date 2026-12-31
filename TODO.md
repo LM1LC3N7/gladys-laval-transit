@@ -2,6 +2,13 @@
 
 ## Decisions
 
+- **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
+  passage: one run, its calls less than 10 minutes apart when the code covers
+  several stops. The memory is lost at a restart. An event Gladys refuses is not
+  sent again. Umo gives no rank: the times tell the calls of a loop apart. No
+  loop on 43 lines and 79 patterns read at Transitous on 2026-12-31. A bus due,
+  gone from the feed, then back more than 10 minutes later is taken for a second
+  call.
 - **Version 0.1.0** set by hand in package.json, the lock, the manifest and
   `docker_image` (first release; the Release workflow takes over after).
 - **Base**: gladys-mississauga-transit (published, APPROVED at lot 30, r1

@@ -62,6 +62,9 @@ export const FEED_REBUILD_MS = 30_000;
 // only has to exist.
 const KEY = NETWORK.realtime?.keyLabel ?? { en: 'API key', fr: 'clé d’API' };
 
+// A trip calling again at a stop this much later is a loop.
+const LOOP_SECONDS = 10 * 60;
+
 /** Error of the operator's API, with the explanation the user can act on. */
 export class RealtimeApiError extends Error {
   /**
@@ -427,6 +430,8 @@ export function departuresFromFeed(feed, stop, nowSeconds) {
     );
     if (twin) {
       if (!twin.route && route) twin.route = route;
+      // A loop, not a second quay nor a trip listed twice.
+      if (Math.abs(event.time - twin.time) >= LOOP_SECONDS) twin.comesBack = true;
       continue;
     }
     departures.push({
@@ -436,7 +441,11 @@ export function departuresFromFeed(feed, stop, nowSeconds) {
         ? tidyHeadsign(stopTime.headsign, route)
         : seen?.headsign || onlyHeadsign(route),
       tripId: stopTime.tripId,
-      passage: stopTime.tripId,
+      // No `passage`: the feed gives no rank, its times tell the calls of a loop apart.
+      run: stopTime.tripId,
+      severalStops: ids.size > 1,
+      // A stop feed (NextBus) only lists the next predictions: a later call may be missing.
+      comesBack: NETWORK.realtime?.stopFeed ? undefined : false,
       directionId: stopTime.directionId,
       time: event.time,
       minutes: Math.max(0, Math.floor((event.time - nowSeconds) / 60)),
