@@ -163,6 +163,24 @@ async function stopTimesAt(id, count, ids) {
 }
 
 /**
+ * Each departure once. A stop is asked by its id of each service period, and
+ * Transitous answers for the stops around: both list the same departures. One run
+ * at one scheduled time is one departure; two buses are two runs.
+ * @template {{ run?: string, passage?: string }} T
+ * @param {T[]} departures
+ * @returns {T[]}
+ */
+function eachOnce(departures) {
+  const seen = new Set();
+  return departures.filter(({ run, passage }) => {
+    const key = `${run}|${passage}`;
+    if (run && seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
  * The next departures of a stop code, from Transitous: the timetable, and the
  * operator's real time where Transitous has it (`realtime: true`).
  *
@@ -178,7 +196,7 @@ export async function stopTimes(code, { count = 10 } = {}) {
   }
   const ids = new Set(stop.ids);
   const lists = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids)));
-  return lists.flat().sort((a, b) => a.time - b.time);
+  return eachOnce(lists.flat()).sort((a, b) => a.time - b.time);
 }
 
 /** The longest headsign read; the rest is cut. */
