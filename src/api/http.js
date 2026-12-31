@@ -11,7 +11,8 @@
 //   - a source that answers 429, a 5xx, or not at all is left alone for a
 //     while (a pause per source, growing from 1 minute to 6 hours, never
 //     shorter than its `Retry-After`), so a struggling server never sees a
-//     storm of retries; the pause survives a restart (/data/pauses.json);
+//     storm of retries; requests in flight together that fail together count
+//     as one failure; the pause survives a restart (/data/pauses.json);
 //   - a body is read up to a bound (`readBody`): a source serving something
 //     huge is cut before it fills the 256 MB container.
 // -----------------------------------------------------------------------------
@@ -89,9 +90,14 @@ export function setHttpClock(next = {}) {
 /**
  * The paused sources, by key (origin + path: the TripUpdates and the alerts of
  * one server pause apart, every Transitous stop shares the Transitous pause).
- * @type {Map<string, { until: number, failures: number }>}
+ * `order` places the pause among the requests sent (`failuresInARow`,
+ * `recordSuccess`).
+ * @type {Map<string, { until: number, failures: number, order: number }>}
  */
 const pauses = new Map();
+
+/** Counts the requests sent and the failures, in the order they happen. */
+let events = 0;
 
 /** @param {string} url */
 export function sourceKey(url) {
@@ -130,18 +136,69 @@ export function pauseFor(failures, asked) {
   return Math.min(PAUSE_MAX_MS, Math.max(growing, asked ?? 0));
 }
 
-function recordFailure(key, asked, atLeast = 0) {
-  const failures = Math.max((pauses.get(key)?.failures ?? 0) + 1, atLeast);
+/**
+ * The failures in a row of a source, one more included. Requests in flight
+ * together that fail together are one failure: ten requests refused at once
+ * must not pause the source for hours. Only a request sent after the last
+ * failure adds to the count.
+ * @param {{ failures: number, order: number } | undefined} last
+ * @param {number} sentAt the place of the request in `events`
+ */
+function failuresInARow(last, sentAt) {
+  return (last?.failures ?? 0) + (last?.order > sentAt ? 0 : 1);
+}
+
+function recordFailure(key, sentAt, asked, { atLeast = 1, turn } = {}) {
+  const last = pauses.get(key);
+  const failures = Math.max(failuresInARow(last, sentAt), atLeast);
   const ms = pauseFor(failures, asked);
-  pauses.set(key, { until: clock.monotonic() + ms, failures });
+  // A second failure already on its way never shortens the pause asked before.
+  const until = Math.max(last?.until ?? 0, clock.monotonic() + ms);
+  pauses.set(key, { until, failures, order: ++events });
+  if (turn) turns.set(key, { url: turn, until, waiting: turns.get(key)?.waiting ?? new Set() });
   logger.warn(`${key}: failure #${failures}, paused for ${Math.round(ms / 1000)} s`);
   schedulePausesSave();
 }
 
-function recordSuccess(key) {
-  if (!pauses.has(key)) return;
-  pauses.delete(key);
+/**
+ * A good answer lifts a pause, unless its request had left before the pause:
+ * an answer already on its way says nothing of the 429 another one just got.
+ * @param {string} key
+ * @param {number} sentAt the place of the request in `events`
+ */
+function recordSuccess(key, sentAt) {
+  const pause = pauses.get(key);
+  if (!pause) return;
+  if (pause.order < sentAt) pauses.delete(key);
+  // The pause stays, but the source does answer: its count goes back to one.
+  else if (pause.failures > 1) pause.failures = 1;
+  else return;
   schedulePausesSave();
+}
+
+/**
+ * The sources read one stop per request (`takesTurns`), per source key: the
+ * URL that failed last, the end of its pause, and the URLs refused during a
+ * pause and not sent since.
+ * @type {Map<string, { url: string, until: number, waiting: Set<string> }>}
+ */
+const turns = new Map();
+
+/** How long after its pause a stop that failed lets the others go first. */
+const YIELD_WINDOW_MS = 2 * PAUSE_MIN_MS;
+
+/**
+ * Whether a stop lets the others go first: it failed last, and others were
+ * refused because of it. Asked first after each pause, one stop always in
+ * error would make the pause grow to 6 hours for all of them, none ever being
+ * asked.
+ * @param {string} key
+ * @param {string} url
+ */
+function mustYield(key, url) {
+  const turn = turns.get(key);
+  if (turn?.url !== url || turn.waiting.size === 0) return false;
+  return clock.monotonic() - turn.until < YIELD_WINDOW_MS;
 }
 
 /**
@@ -149,7 +206,7 @@ function recordSuccess(key) {
  * its headers then stalls (cut by the timeout) or resets the body counts as
  * not answering, and its pause grows like one, although its headers lifted
  * the previous pause.
- * @type {Map<string, number>}
+ * @type {Map<string, { failures: number, order: number }>}
  */
 const bodyFailures = new Map();
 /**
@@ -158,8 +215,8 @@ const bodyFailures = new Map();
  * @type {Map<string, number>}
  */
 const answerFailures = new Map();
-/** The source key of each response `request` returned. */
-const responseKeys = new WeakMap();
+/** The source key of each response `request` returned, and the place of its request. */
+const responseOrigins = new WeakMap();
 
 /**
  * The time left before a source may be read again, in ms (0: now).
@@ -175,6 +232,7 @@ export function pausedFor(url) {
 export function clearPauses() {
   pauses.clear();
   bodyFailures.clear();
+  turns.clear();
   answerFailures.clear();
 }
 
@@ -250,7 +308,7 @@ export async function loadPauses() {
       if (!Number.isFinite(left) || left <= 0 || left > PAUSE_MAX_MS) continue;
       if (!Number.isInteger(failures) || failures < 1 || failures > 64) continue;
       // A pause taken in this run since the start wins over the saved one.
-      if (!pauses.has(key)) pauses.set(key, { until: monoNow + left, failures });
+      if (!pauses.has(key)) pauses.set(key, { until: monoNow + left, failures, order: 0 });
     }
   } catch (err) {
     if (err.code !== 'ENOENT' && !stopped) {
@@ -291,6 +349,7 @@ export async function resetPauseStore() {
   loadTimer = null;
   pauses.clear();
   bodyFailures.clear();
+  turns.clear();
   answerFailures.clear();
 }
 
@@ -421,7 +480,8 @@ export function recordSourceFailure(url) {
   // makes the pause grow at each "later" in a row (1, 2, 4… min).
   const failures = (answerFailures.get(key) ?? 0) + 1;
   answerFailures.set(key, failures);
-  recordFailure(key, null, failures);
+  // Never two in flight (one every 11 s, 10 s at most each): each one counts.
+  recordFailure(key, ++events, null, { atLeast: failures, turn: url });
 }
 
 /**
@@ -436,23 +496,44 @@ export function recordSourceAnswer(url) {
 // --- Requests -----------------------------------------------------------------
 
 /**
+ * Throw `SourcePausedError` when the request must not be sent: its source is
+ * paused, or it lets the others go first (`mustYield`).
+ * @param {string} key
+ * @param {string} url
+ * @param {boolean} takesTurns
+ */
+function refuseIfPaused(key, url, takesTurns) {
+  const left = pausedFor(url);
+  if (left > 0) {
+    const turn = turns.get(key);
+    if (takesTurns && turn && turn.url !== url) turn.waiting.add(url);
+    throw new SourcePausedError(new URL(url).host, left);
+  }
+  if (takesTurns && mustYield(key, url)) {
+    throw new SourcePausedError(new URL(url).host, PAUSE_MIN_MS);
+  }
+}
+
+/**
  * `fetch` with the integration's timeout and User-Agent, unless the source is
  * paused (`SourcePausedError`, nothing sent), in the next slot of a spaced
  * source (`setSourceSpacing`). A 429, a 5xx or no answer
  * pauses the source; any other answer lifts its pause.
  *
  * @param {string} url
- * @param {{ headers?: Record<string, string> }} [options]
+ * @param {{ headers?: Record<string, string>, takesTurns?: boolean }} [options]
+ *   `takesTurns`: one stop among others of the same source (`mustYield`)
  * @returns {Promise<Response>}
  */
-export async function request(url, { headers = {} } = {}) {
+export async function request(url, { headers = {}, takesTurns = false } = {}) {
   const key = sourceKey(url);
-  const left = pausedFor(url);
-  if (left > 0) throw new SourcePausedError(new URL(url).host, left);
+  refuseIfPaused(key, url, takesTurns);
   await takeSlot(url);
   // A pause may have begun while this request waited for its slot.
-  const leftAfter = pausedFor(url);
-  if (leftAfter > 0) throw new SourcePausedError(new URL(url).host, leftAfter);
+  refuseIfPaused(key, url, takesTurns);
+  const sentAt = ++events;
+  turns.get(key)?.waiting.delete(url);
+  const turn = takesTurns ? url : undefined;
   let response;
   try {
     response = await fetch(url, {
@@ -460,18 +541,20 @@ export async function request(url, { headers = {} } = {}) {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
-    recordFailure(key, null);
+    recordFailure(key, sentAt, null, { turn });
     throw err;
   }
   if (response.status === 429 || response.status >= 500) {
     recordFailure(
       key,
+      sentAt,
       retryAfterMs(response.headers.get('retry-after'), response.headers.get('date'), clock.now()),
+      { turn },
     );
   } else {
-    recordSuccess(key);
+    recordSuccess(key, sentAt);
   }
-  responseKeys.set(response, key);
+  responseOrigins.set(response, { key, sentAt, turn });
   return response;
 }
 
@@ -490,7 +573,7 @@ export async function readBody(response, maxBytes = MAX_BODY_BYTES) {
     throw new ResponseTooLargeError(maxBytes);
   }
   if (!response.body) return new Uint8Array(0);
-  const key = responseKeys.get(response);
+  const { key, sentAt, turn } = responseOrigins.get(response) ?? {};
   const chunks = [];
   let size = 0;
   try {
@@ -503,9 +586,9 @@ export async function readBody(response, maxBytes = MAX_BODY_BYTES) {
   } catch (err) {
     // A body cut by the timeout or reset: the source did not answer.
     if (key && !(err instanceof ResponseTooLargeError)) {
-      const failures = (bodyFailures.get(key) ?? 0) + 1;
-      bodyFailures.set(key, failures);
-      recordFailure(key, null, failures);
+      const failures = failuresInARow(bodyFailures.get(key), sentAt);
+      bodyFailures.set(key, { failures, order: ++events });
+      recordFailure(key, sentAt, null, { atLeast: failures, turn });
     }
     throw err;
   }

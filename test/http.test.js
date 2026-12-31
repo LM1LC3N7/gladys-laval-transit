@@ -33,6 +33,8 @@ import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
 import { getStopFeed, clearRealtimeCache, RealtimeApiError } from '../src/api/realtime.js';
 import { normalizeConfig } from '../src/config.js';
 import { NETWORK } from '../src/network.js';
+import { clearTransitousCache, describeStop, TRANSITOUS_API_URL } from '../src/api/transitous.js';
+import { umoPredictions } from './helpers/fixtures.js';
 
 // Two paths of one server: the pauses are kept per path.
 const TRIPS = 'https://feed.test/TripUpdates.pb';
@@ -432,4 +434,252 @@ test('a slot that fires late never shortens the gap to the next request', async 
   await Promise.all([request(SPACED), request(SPACED)]);
   assert.equal(starts.length, 2);
   assert.ok(starts[1] - starts[0] >= 145, `${Math.round(starts[1] - starts[0])} ms apart`);
+});
+
+// --- Requests in flight together ------------------------------------------------
+
+/** A `fetch` that answers when told: `waiting[i](answer)`, an Error rejects. */
+function heldFetch() {
+  const waiting = [];
+  globalThis.fetch = () =>
+    new Promise((resolve, reject) => {
+      waiting.push((answer) => (answer instanceof Error ? reject(answer) : resolve(answer)));
+    });
+  return waiting;
+}
+
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+const refused = (status, retryAfter) => () =>
+  new Response('', { status, headers: retryAfter ? { 'Retry-After': retryAfter } : {} });
+const cutBody = () =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+        controller.error(new Error('reset'));
+      },
+    }),
+  );
+
+/** Send `count` requests at once, answer them one after the other, read the bodies. */
+async function salvo(count, answer) {
+  const waiting = heldFetch();
+  const reads = Promise.allSettled(
+    Array.from({ length: count }, () => request(TRIPS).then(readBody)),
+  );
+  await nextTurn();
+  for (const settle of waiting) {
+    settle(answer());
+    // Each answer is dealt with before the next one comes.
+    await nextTurn();
+  }
+  await reads;
+  return waiting.length;
+}
+
+test('requests in flight together that fail together are one failure, and the pause still grows', async () => {
+  const failures = {
+    'a 503': refused(503),
+    'a 429': refused(429),
+    'no answer': () => new TypeError('fetch failed'),
+    'a body cut': cutBody,
+  };
+  for (const [what, answer] of Object.entries(failures)) {
+    for (const count of [1, 5, 10]) {
+      clearPauses();
+      // A source really down: every round of requests doubles the pause, once.
+      for (const minutes of [1, 2, 4, 8]) {
+        assert.equal(await salvo(count, answer), count);
+        assert.equal(pausedFor(TRIPS), minutes * 60_000, `${what}, ${count} at once`);
+        clock.advance(pausedFor(TRIPS));
+      }
+    }
+  }
+});
+
+test('a pause asked for is neither lifted nor shortened by the requests already on their way', async () => {
+  for (const late of [
+    () => new Response('ok'),
+    refused(503),
+    refused(429, '10'),
+    () => new TypeError('fetch failed'),
+    cutBody,
+  ]) {
+    clearPauses();
+    const waiting = heldFetch();
+    const first = request(TRIPS);
+    const second = Promise.allSettled([request(TRIPS).then(readBody)]);
+    await nextTurn();
+    waiting[0](refused(429, '3600')());
+    await first;
+    clock.advance(1_000);
+    waiting[1](late());
+    await second;
+    assert.equal(pausedFor(TRIPS), 3_599_000);
+    // An answer to a request sent after the pause lifts it.
+    clock.advance(3_599_000);
+    stubAnswer(() => new Response('ok'));
+    await request(TRIPS).then(readBody);
+    assert.equal(pausedFor(TRIPS), 0);
+    stubAnswer(refused(503));
+    await request(TRIPS);
+    assert.equal(pausedFor(TRIPS), PAUSE_MIN_MS, 'counted again from one');
+  }
+});
+
+/** A `fetch` giving one kind of answer (the pauses are kept, unlike `stubFetch`). */
+function stubAnswer(answer) {
+  globalThis.fetch = async () => answer();
+}
+
+test('a good answer already on its way puts the count back to one, not the pause', async () => {
+  stubAnswer(refused(503));
+  for (const minutes of [1, 2]) {
+    await request(TRIPS);
+    assert.equal(pausedFor(TRIPS), minutes * 60_000);
+    clock.advance(minutes * 60_000);
+  }
+  const waiting = heldFetch();
+  const both = [request(TRIPS), request(TRIPS)];
+  await nextTurn();
+  waiting[0](refused(503)());
+  await both[0];
+  assert.equal(pausedFor(TRIPS), 4 * 60_000, 'the third failure in a row');
+  waiting[1](new Response('ok'));
+  await both[1];
+  assert.equal(pausedFor(TRIPS), 4 * 60_000);
+  clock.advance(4 * 60_000);
+  stubAnswer(refused(503));
+  await request(TRIPS);
+  assert.equal(pausedFor(TRIPS), 2 * 60_000, 'the second, not the fourth');
+});
+
+test('a pause of the previous run is lifted by an answer, its count goes on after a failure', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'pauses-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  setDataDir(dir);
+  const saved = { [TRIPS]: { until: clock.wall + 60_000, failures: 2 } };
+  for (const [answer, left] of [
+    [() => new Response('ok'), 0],
+    [refused(503), 4 * 60_000],
+  ]) {
+    await resetPauseStore();
+    await writeFile(join(dir, 'pauses.json'), JSON.stringify({ version: 1, pauses: saved }));
+    await loadPauses();
+    assert.equal(pausedFor(TRIPS), 60_000);
+    clock.advance(60_000);
+    stubAnswer(answer);
+    await request(TRIPS);
+    assert.equal(pausedFor(TRIPS), left);
+    saved[TRIPS].until = clock.wall + 60_000;
+  }
+});
+
+test('a stop known under two service periods: its requests failing together are one failure', async () => {
+  clearTransitousCache();
+  const waiting = heldFetch();
+  const read = describeStop('40002');
+  await nextTurn();
+  assert.equal(waiting.length, 2);
+  for (const settle of waiting) settle(refused(503)());
+  assert.equal(await read, null);
+  assert.equal(pausedFor(`${TRANSITOUS_API_URL}/v5/stoptimes`), PAUSE_MIN_MS);
+});
+
+// --- One stop per request ---------------------------------------------------------
+
+const [BAD, ...OTHERS] = ['41127', '41128', '41129'].map((id) => ({ id, routes: [] }));
+
+/** Read the stops one after the other, the first one always first. */
+async function readStops(answer) {
+  const sent = [];
+  globalThis.fetch = async (url) => {
+    const stop = [BAD, ...OTHERS].find(({ id }) => String(url).includes(id));
+    sent.push(stop.id);
+    return answer(stop);
+  };
+  const served = [];
+  for (const stop of [BAD, ...OTHERS]) {
+    await getStopFeed(CONFIG, stop).then(
+      () => served.push(stop.id),
+      () => {},
+    );
+  }
+  return { sent, served };
+}
+const CONFIG = normalizeConfig({});
+const STOP_URL = NETWORK.realtime.stopFeed.url(BAD.id);
+const goodAnswer = ({ id }) =>
+  new Response(
+    umoPredictions(Date.now(), [], { emptyRoutes: ['70'], stop: { tag: id, name: id } }),
+  );
+
+test('a stop always in error lets the others go first: they are served, the pause does not grow', async () => {
+  setSpacingScale(0);
+  const others = OTHERS.map(({ id }) => id);
+  const answer = (stop) => (stop === BAD ? refused(500)() : goodAnswer(stop));
+  for (let round = 0; round < 4; round += 1) {
+    assert.deepEqual(await readStops(answer), { sent: [BAD.id], served: [] });
+    assert.equal(pausedFor(STOP_URL), PAUSE_MIN_MS, `round ${round}`);
+    clock.advance(PAUSE_MIN_MS);
+    assert.deepEqual(await readStops(answer), { sent: others, served: others });
+    clock.advance(PAUSE_MIN_MS);
+  }
+});
+
+test('every stop in error: the pause still grows', async () => {
+  setSpacingScale(0);
+  for (const minutes of [1, 2, 4, 8, 16]) {
+    const { sent } = await readStops(refused(503));
+    assert.equal(sent.length, 1);
+    assert.equal(pausedFor(STOP_URL), minutes * 60_000);
+    clock.advance(minutes * 60_000);
+  }
+});
+
+test('a stop in error lets the others go first for two minutes at most', async () => {
+  setSpacingScale(0);
+  for (const [wait, sent] of [
+    [2 * 60_000 - 1, 0],
+    [2 * 60_000, 1],
+  ]) {
+    clearPauses();
+    await readStops(refused(503));
+    clock.advance(PAUSE_MIN_MS + wait);
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return goodAnswer(BAD);
+    };
+    await getStopFeed(CONFIG, BAD).catch(() => {});
+    assert.equal(calls, sent);
+  }
+});
+
+test('a stop alone is not held back once its pause is over', async () => {
+  setSpacingScale(0);
+  globalThis.fetch = async () => refused(503)();
+  await assert.rejects(getStopFeed(CONFIG, BAD));
+  clock.advance(PAUSE_MIN_MS);
+  globalThis.fetch = async () => goodAnswer(BAD);
+  await getStopFeed(CONFIG, BAD);
+});
+
+test('a stop refused during a pause goes first even after another stop failed', async () => {
+  setSpacingScale(0);
+  const [first, second] = OTHERS;
+  await readStops(refused(503));
+  clock.advance(PAUSE_MIN_MS);
+  const sent = [];
+  globalThis.fetch = async (url) => {
+    sent.push([BAD, ...OTHERS].find(({ id }) => String(url).includes(id)).id);
+    return refused(503)();
+  };
+  await assert.rejects(getStopFeed(CONFIG, first));
+  clock.advance(2 * PAUSE_MIN_MS);
+  // `second` is still waiting: `first`, which failed last, lets it go first.
+  await assert.rejects(getStopFeed(CONFIG, first));
+  assert.deepEqual(sent, [first.id]);
+  await assert.rejects(getStopFeed(CONFIG, second));
+  assert.deepEqual(sent, [first.id, second.id]);
 });

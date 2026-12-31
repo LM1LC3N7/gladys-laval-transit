@@ -10,6 +10,20 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The requests looking up the lines of a stop, sent together, count as one
+  failure when they fail together: each one doubled the pause of the timetable
+  source, up to 6 hours. A good answer already on its way does not lift a pause
+  any more; it puts the count of failures back to one.
+- One stop always in error no longer holds back the others: after a pause,
+  it lets them be read first (two minutes at most).
+
+### Security
+
+- `ws` 8.23.4 in the lock (GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525);
+  the development tools updated there too (`npm audit`: 0).
+
 ## [0.1.2] - 2026-12-10
 
 ### Fixed

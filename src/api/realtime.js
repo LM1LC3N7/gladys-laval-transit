@@ -143,9 +143,10 @@ export function realtimeErrorFor(status, body, feed) {
  * @param {string} url
  * @param {string} feed the feed name, for the logs and the errors
  * @param {string} accept the media type asked for
+ * @param {{ takesTurns?: boolean }} [options] see `request`
  * @returns {Promise<Response>} an OK response
  */
-async function get(config, url, feed, accept) {
+async function get(config, url, feed, accept, { takesTurns = false } = {}) {
   if (!config.api_key && !NETWORK.realtime.keyless) {
     throw new RealtimeApiError('No API key configured', { userMessage: MISSING_KEY_MESSAGE });
   }
@@ -154,6 +155,7 @@ async function get(config, url, feed, accept) {
   try {
     response = await request(authorized.url, {
       headers: { ...authorized.headers, Accept: accept },
+      takesTurns,
     });
   } catch (err) {
     if (err instanceof SpacingStoppedError) throw err;
@@ -208,7 +210,8 @@ export async function readFeed(config, url, feed) {
  * @returns {Promise<string>}
  */
 export async function readText(config, url, feed, maxBytes = undefined) {
-  const response = await get(config, url, feed, 'text/xml');
+  // One stop per request: a stop always in error lets the others go first.
+  const response = await get(config, url, feed, 'text/xml', { takesTurns: true });
   return readBodyText(response, maxBytes);
 }
 

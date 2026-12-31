@@ -149,6 +149,11 @@ cards.
   comes one interval after the start; `stopSpacing` (shutdown) drops the
   requests waiting for a slot. An Umo `<Error shouldRetry="true">` pauses
   the feed like a 429 (`recordSourceFailure`).
+- Requests in flight together that fail together are one failure
+  (`failuresInARow`: only a request sent after the last failure adds to the
+  count); a good answer already on its way keeps the pause and puts the count back
+  to one. A stop of the Umo feed that failed lets the ones refused
+  meanwhile go first (`takesTurns`, `mustYield`).
 
 ## Conventions
 
